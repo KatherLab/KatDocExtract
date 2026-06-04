@@ -10,7 +10,7 @@ dependencies = [
     "openai==2.37.0",     # Used for the async vLLM client
     "pymupdf==1.27.2.3",    # Replaces pdf2image/poppler
     "pillow==12.2.0",
-    "python-multipart==0.0.29",
+    "python-multipart==0.0.31",
     "requests==2.34.2",
     "jinja2==3.1.6",
     "python-dotenv==1.2.2",
