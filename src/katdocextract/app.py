@@ -11,9 +11,12 @@ from katdocextract.api import files, health, ocr
 from katdocextract.config import Settings, get_settings
 from katdocextract.errors import install_error_handlers
 from katdocextract.filestore import FileStore
+from katdocextract.libreoffice import LibreOffice, find_soffice
 from katdocextract.logging import log, setup_logging
 from katdocextract.middleware import RequestGuard
+from katdocextract.services import Services
 from katdocextract.signing import FILES_PREFIXES, Signer
+from katdocextract.workers import WorkerPool
 
 # Aliases for POST /ocr. LibreChat uses baseURL as-is when it ends in /ocr, else appends /ocr.
 OCR_PREFIXES = ("/v1", "")
@@ -38,9 +41,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        services: Services = app.state.services
         app.state.filestore.start()
-        log.info("startup", extra={"version": __version__, "auth": bool(api_keys)})
+        await services.pool.start()
+        services.libreoffice_ok = await services.libreoffice.self_test()
+        log.info(
+            "startup",
+            extra={"version": __version__, "auth": bool(api_keys), "libreoffice": services.libreoffice_ok},
+        )
         yield
+        await services.pool.stop()
         await app.state.filestore.stop()
 
     app = FastAPI(
@@ -55,6 +65,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.api_keys = api_keys
     app.state.signer = Signer(settings.load_signing_secret())
     app.state.filestore = FileStore(settings.file_ttl_s, settings.filestore_max_bytes)
+
+    app.state.services = Services(
+        settings=settings,
+        pool=WorkerPool("docling", settings.docling_workers, settings.worker_queue_max),
+        libreoffice=LibreOffice(
+            find_soffice(settings.libreoffice_cmd), settings.libreoffice_timeout_s, settings.libreoffice_concurrency
+        ),
+    )
 
     install_error_handlers(app)
     # Largest legitimate body: a base64 data URL of a max-size file inside JSON.

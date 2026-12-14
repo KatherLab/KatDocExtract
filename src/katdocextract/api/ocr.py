@@ -101,7 +101,7 @@ async def ocr(request: Request, body: OCRRequest) -> OCRResponse:
     detected = detect(data, filename, mime)
     request.state.doc_type = detected.label
 
-    pages = await extract(data, detected, settings)
+    pages = await extract(data, detected, request.app.state.services)
     if body.pages is not None:
         wanted = set(body.pages)
         pages = [p for p in pages if p.index in wanted]

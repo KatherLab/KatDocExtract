@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from katdocextract.services import Services
 
 router = APIRouter()
 
@@ -11,6 +14,13 @@ async def health() -> dict[str, str]:
 
 
 @router.get("/ready")
-async def ready() -> dict[str, object]:
-    # Component checks (docling, libreoffice, vlm) are added with the milestones that introduce them.
-    return {"status": "ready", "components": {}}
+async def ready(request: Request) -> JSONResponse:
+    services: Services = request.app.state.services
+    # LibreOffice is only required where it is installed; without it legacy formats answer 415.
+    components = {"docling": services.pool.ready}
+    if services.libreoffice.available:
+        components["libreoffice"] = services.libreoffice_ok
+    ok = all(components.values())
+    return JSONResponse(
+        {"status": "ready" if ok else "not_ready", "components": components}, status_code=200 if ok else 503
+    )

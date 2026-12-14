@@ -31,6 +31,21 @@ class Settings(BaseSettings):
     max_file_mb: int = Field(default=50, gt=0)
     max_pages: int = Field(default=300, gt=0)
 
+    # --- Workers ---
+    docling_workers: int = Field(default=4, ge=0)
+    worker_queue_max: int = Field(default=64, gt=0)
+
+    # --- LibreOffice (legacy formats) ---
+    libreoffice_cmd: str = ""
+    libreoffice_timeout_s: float = Field(default=60, gt=0)
+    libreoffice_concurrency: int = Field(default=4, gt=0)
+
+    # --- Office extraction ---
+    embedded_image_min_px: int = Field(default=300, gt=0)
+    include_speaker_notes: bool = True
+    max_sheet_cells: int = Field(default=5000, gt=0)
+    table_html_for_spans: bool = True
+
     # --- Response ---
     extended_response: bool = True
 

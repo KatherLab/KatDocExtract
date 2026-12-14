@@ -150,3 +150,25 @@ Abweichungen von älteren Beispielen:
 - OpenCV-Abhängigkeit und Lizenz der Wheels; ONNX-Layoutmodell weglassen.
 - Größe des Linux-Images mit CPU-Torch.
 - Laufzeiten auf der Zielhardware.
+
+## 7. Nachtrag Meilenstein 2 (im Container geprüft, LibreOffice 26.8.3, Debian trixie)
+
+- **DOC, XLS, PPT, RTF:** über LibreOffice nach OOXML, dann Docling. Inhalte, Tabellen, Kopf-/Fußzeilen
+  und eingebettete Bilder kommen an (Tests `test_legacy_*`).
+- **ODS und ODP:** Docling liest beide nativ. ODP hat keine Seitenprovenienz; Folien sind Gruppen
+  `slide-N` auf oberster Ebene und werden darüber zu Seiten.
+- **Kein warmer LibreOffice-Prozess nötig:** Eine Konvertierung dauert kalt 0,16–0,2 s inklusive
+  Prozessstart und Wegwerfprofil. Damit entfällt `unoserver` samt Neustart- und Überwachungslogik;
+  jede Konvertierung läuft isoliert, mit Timeout und Abbruch der Prozessgruppe.
+- **Doclings eigene LibreOffice-Aufrufe sind abgeschaltet** (`msword_backend.get_docx_to_pdf_converter`
+  wird im Worker ersetzt). Sonst würde Docling bei jedem DOCX mit DrawingML-Formen LibreOffice starten
+  und rendern. Folge: Text in Formen/SmartArt, den Docling nicht nativ liest, fehlt.
+- **Kopf-/Fußzeilen:** Gruppen `page header` / `page footer` im Layer `furniture`; wir setzen Kopfzeilen
+  vor und Fußzeilen hinter den Text.
+- **LibreOffice verändert Struktur:** Zwei direkt aufeinanderfolgende Tabellen wurden beim Weg
+  DOCX → DOC → DOCX zu einer Tabelle mit verbundenen Zellen (dann HTML-Ausgabe). Inhalte bleiben erhalten.
+- **Leere ODP-Folie:** bekommt den Titel `page3` (automatischer Folienname) – ein erfundener Inhalt,
+  bisher nicht gefiltert.
+- **XLSX-Zahlen:** Docling gibt Rohwerte aus (`5.4`, `2026-04-03`), nicht die Excel-Darstellung
+  (`5,40`, `03.04.2026`). Prozentformate werden angewandt. Als Text gespeicherte Werte bleiben exakt.
+- **Image:** Laufzeit-Image 1,06 GB (ohne Torch und Modelle, die mit Meilenstein 4 dazukommen).

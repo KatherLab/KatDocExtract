@@ -16,7 +16,11 @@ AUTH = {"Authorization": f"Bearer {API_KEY}"}
 
 
 def make_settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {"api_keys": f"{API_KEY}, test-key-2", "signing_secret": "unit-test-secret"}
+    base: dict[str, object] = {
+        "api_keys": f"{API_KEY}, test-key-2",
+        "signing_secret": "unit-test-secret",
+        "docling_workers": 0,  # in-process: fast startup; the real pool has its own test
+    }
     base.update(overrides)
     return Settings(_env_file=None, **base)  # type: ignore[arg-type]
 

@@ -22,6 +22,15 @@ jobs:
       - run: uv run mypy
       - run: uv run pytest -q
 
+  container:
+    # Runs the whole suite inside the image, including the LibreOffice tests skipped above.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build --target test -t katdoc-test .
+      - run: docker run --rm --tmpfs /tmp:rw,size=1g katdoc-test
+      - run: docker build --target runtime -t katdoc .
+
   licenses:
     runs-on: ubuntu-latest
     steps:
