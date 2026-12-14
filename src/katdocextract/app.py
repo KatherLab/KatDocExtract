@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from httpx2 import AsyncBaseTransport
 from starlette.formparsers import MultiPartParser
 
 from katdocextract import __version__
@@ -16,13 +17,16 @@ from katdocextract.logging import log, setup_logging
 from katdocextract.middleware import RequestGuard
 from katdocextract.services import Services
 from katdocextract.signing import FILES_PREFIXES, Signer
+from katdocextract.vlm.client import VlmClient
+from katdocextract.vlm.ocr import Transcriber
+from katdocextract.vlm.profiles import load_profile
 from katdocextract.workers import WorkerPool
 
 # Aliases for POST /ocr. LibreChat uses baseURL as-is when it ends in /ocr, else appends /ocr.
 OCR_PREFIXES = ("/v1", "")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, vlm_transport: AsyncBaseTransport | None = None) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level)
 
@@ -47,10 +51,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         services.libreoffice_ok = await services.libreoffice.self_test()
         log.info(
             "startup",
-            extra={"version": __version__, "auth": bool(api_keys), "libreoffice": services.libreoffice_ok},
+            extra={
+                "version": __version__,
+                "auth": bool(api_keys),
+                "libreoffice": services.libreoffice_ok,
+                "vlm_profile": profile.name,
+                "vlm_configured": vlm.configured,
+            },
         )
         yield
         await services.pool.stop()
+        await services.vlm.aclose()
         await app.state.filestore.stop()
 
     app = FastAPI(
@@ -66,8 +77,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.signer = Signer(settings.load_signing_secret())
     app.state.filestore = FileStore(settings.file_ttl_s, settings.filestore_max_bytes)
 
+    profile = load_profile(settings)
+    vlm = VlmClient(settings, profile, transport=vlm_transport)
     app.state.services = Services(
         settings=settings,
+        vlm=vlm,
+        transcriber=Transcriber(vlm),
         pool=WorkerPool("docling", settings.docling_workers, settings.worker_queue_max),
         libreoffice=LibreOffice(
             find_soffice(settings.libreoffice_cmd), settings.libreoffice_timeout_s, settings.libreoffice_concurrency

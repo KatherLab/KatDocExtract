@@ -3,6 +3,7 @@ from __future__ import annotations
 import secrets
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -49,9 +50,21 @@ class Settings(BaseSettings):
     # --- Response ---
     extended_response: bool = True
 
-    # --- VLM (used from milestone 3 on) ---
+    # --- VLM (OpenAI-compatible chat completions; the only outgoing connection) ---
+    vlm_base_url: str = ""
+    vlm_api_key: str = ""
     vlm_model: str = ""
     vlm_profile: str = ""
+    vlm_reasoning_effort: str = "none"  # sent top-level; empty = do not send
+    vlm_extra_body: dict[str, Any] = Field(default_factory=dict)
+    vlm_concurrency: int = Field(default=8, gt=0)
+    vlm_request_concurrency: int = Field(default=6, gt=0)
+    vlm_timeout_s: float = Field(default=120, gt=0)
+    vlm_max_tokens: int = Field(default=8192, gt=0)
+    vlm_max_retries: int = Field(default=2, ge=0)
+    vlm_retry_backoff_s: float = Field(default=0.5, ge=0)
+    max_image_edge_px: int = Field(default=2048, ge=256)
+    ocr_prompt_file: Path | None = None
 
     @property
     def max_file_bytes(self) -> int:

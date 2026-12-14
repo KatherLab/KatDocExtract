@@ -19,10 +19,11 @@ BODY = (
 
 
 def png(width: int, height: int) -> bytes:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFont
 
     img = Image.new("RGB", (width, height), "white")
-    ImageDraw.Draw(img).text((10, 10), "SCAN Befund", fill="black")
+    font = ImageFont.load_default(max(12, height // 12))
+    ImageDraw.Draw(img).text((10, 10), "SCAN Befund", fill="black", font=font)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return buf.getvalue()

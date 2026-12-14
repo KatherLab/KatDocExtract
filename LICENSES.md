@@ -11,9 +11,13 @@ Regel: nur permissive Lizenzen (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 o. ä.).
 | charset-normalizer | 3.5.3 | MIT |
 | docling-slim | 2.158.0 | MIT |
 | fastapi | 0.168.0 | MIT |
+| httpx2 | 2.18.1 | BSD-3-Clause |
 | olefile | 0.47 | BSD License |
+| pillow | 13.0.0 | MIT-CMU |
+| pillow-heif | 1.9.0 | BSD-3-Clause |
 | pydantic-settings | 2.16.4 | MIT |
 | python-multipart | 0.0.34 | Apache-2.0 |
+| pyyaml | 6.0.4 | MIT License |
 | uvicorn | 0.56.0 | BSD-3-Clause |
 
 ## Transitive Abhängigkeiten
@@ -36,7 +40,6 @@ Regel: nur permissive Lizenzen (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 o. ä.).
 | h11 | 0.16.0 | MIT License |
 | httpcore2 | 2.18.1 | BSD-3-Clause |
 | httptools | 0.9.0 | MIT |
-| httpx2 | 2.18.1 | BSD-3-Clause |
 | idna | 3.22 | BSD-3-Clause |
 | iniconfig | 2.3.1 | MIT |
 | jsonref | 1.1.0 | MIT |
@@ -59,7 +62,6 @@ Regel: nur permissive Lizenzen (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 o. ä.).
 | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause |
 | pandas | 3.1.2 | BSD-3-Clause |
 | pathspec | 1.1.1 | Mozilla Public License 2.0 (MPL 2.0) |
-| pillow | 13.0.0 | MIT-CMU |
 | pluggy | 1.7.0 | MIT License |
 | pydantic | 2.14.4 | MIT |
 | pydantic-core | 2.50.5 | MIT |
@@ -72,7 +74,6 @@ Regel: nur permissive Lizenzen (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 o. ä.).
 | python-dotenv | 1.2.4 | BSD-3-Clause |
 | python-oxmsg | 0.0.2 | MIT License |
 | python-pptx | 1.0.2 | MIT License |
-| pyyaml | 6.0.4 | MIT License |
 | referencing | 0.37.0 | MIT |
 | requests | 2.34.2 | Apache Software License |
 | rich | 15.0.0 | MIT License |
@@ -87,6 +88,7 @@ Regel: nur permissive Lizenzen (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 o. ä.).
 | tqdm | 4.70.1 | MPL-2.0 AND MIT |
 | truststore | 0.10.5 | MIT |
 | typer | 0.27.3 | MIT |
+| types-pyyaml | 6.0.12.20261206 | Apache-2.0 |
 | typing-extensions | 4.16.0 | PSF-2.0 |
 | typing-inspection | 0.4.5 | MIT |
 | tzdata | 2026.6 | Apache-2.0 |

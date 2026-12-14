@@ -1,0 +1,16 @@
+# DeepSeek-OCR-2 auf vLLM (v1-Verhalten). Das Modell erwartet seinen eigenen Prompt und kein Systemprompt.
+# Die Grounding-Tags werden hier entfernt; der Kern kennt sie nicht.
+name: deepseek-ocr-2
+use_system_prompt: false
+page_prompt: "<|grounding|>Convert the document to markdown."
+reasoning_effort: ""
+extra_body:
+  skip_special_tokens: false
+  vllm_xargs:
+    ngram_size: 30
+    window_size: 90
+    whitelist_token_ids: [128821, 128822]
+strip_patterns:
+  - '<\|ref\|>.*?<\|/ref\|>'
+  - '<\|det\|>.*?<\|/det\|>'
+  - '<\|[a-z_/]+\|>'

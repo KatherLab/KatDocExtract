@@ -1,0 +1,4 @@
+# Qwen4-35B-A3B hinter LiteLLM/vLLM. Denkt standardmäßig; VLM_REASONING_EFFORT=none schaltet das ab.
+name: qwen4
+extra_body:
+  top_k: 20

@@ -20,6 +20,8 @@ async def ready(request: Request) -> JSONResponse:
     components = {"docling": services.pool.ready}
     if services.libreoffice.available:
         components["libreoffice"] = services.libreoffice_ok
+    if services.vlm.configured:
+        components["vlm"] = await services.vlm.check()
     ok = all(components.values())
     return JSONResponse(
         {"status": "ready" if ok else "not_ready", "components": components}, status_code=200 if ok else 503

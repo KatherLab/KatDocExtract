@@ -34,9 +34,10 @@ class JsonFormatter(logging.Formatter):
 def setup_logging(level: str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
+    handler._katdoc = True  # type: ignore[attr-defined]
     root = logging.getLogger()
     # Replace only our own handler so repeated app creation (tests) does not stack or clobber others.
-    root.handlers[:] = [h for h in root.handlers if not isinstance(h.formatter, JsonFormatter)] + [handler]
+    root.handlers[:] = [h for h in root.handlers if not getattr(h, "_katdoc", False)] + [handler]
     root.setLevel(level.upper())
     # uvicorn's access log would print query strings (signatures); we log requests ourselves.
     logging.getLogger("uvicorn.access").disabled = True
