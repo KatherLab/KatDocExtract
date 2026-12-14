@@ -77,6 +77,7 @@ def test_profile_deepseek_has_no_model_logic_in_core() -> None:
     assert [m["role"] for m in payload["messages"]] == ["user"]
     assert payload["messages"][0]["content"][1]["text"] == "<|grounding|>Convert the document to markdown."
     assert "reasoning_effort" not in payload and payload["vllm_xargs"]["ngram_size"] == 30
+    assert load_profile(make_settings(vlm_profile="deepseek-ocr-2")).orientation_prompt == ""
 
 
 def test_profile_precedence_and_unknown_profile() -> None:

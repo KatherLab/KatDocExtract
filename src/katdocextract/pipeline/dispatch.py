@@ -1,79 +1,36 @@
 from __future__ import annotations
 
 import asyncio
-import io
-import re
 import time
 
-from PIL import Image
-
 from katdocextract.detect import Detected, DocType
-from katdocextract.errors import unprocessable, unsupported_type
+from katdocextract.errors import ApiError, unprocessable, unsupported_type
 from katdocextract.libreoffice import TARGETS
-from katdocextract.pipeline.base import Method, PageResult
+from katdocextract.pipeline import embedded
+from katdocextract.pipeline.base import PageResult
 from katdocextract.pipeline.images import extract_image
 from katdocextract.pipeline.office import (
-    IMAGE_TOKEN_RE,
     OfficeOptions,
     OfficeParseError,
     OfficeResult,
     convert_office,
 )
+from katdocextract.pipeline.pdf import extract_pdf
 from katdocextract.pipeline.text import extract_text
 from katdocextract.services import Services
-from katdocextract.vlm.client import VlmError
 
 _PASSTHROUGH = {DocType.TEXT, DocType.MARKDOWN, DocType.JSON, DocType.XML}
 _OFFICE = {DocType.DOCX, DocType.PPTX, DocType.XLSX, DocType.ODT, DocType.ODS, DocType.ODP}
 _LEGACY = {DocType.DOC, DocType.PPT, DocType.XLS, DocType.RTF}
 
-IMAGE_NOT_TRANSCRIBED = "[Bild: Text nicht transkribiert]"
-
 
 async def _resolve_images(result: OfficeResult, services: Services, slots: asyncio.Semaphore) -> list[PageResult]:
     """Put the transcription of every embedded image where the image was."""
-    texts: dict[int, str] = {}
-    problems: dict[int, str] = {}
-
-    async def read(index: int) -> None:
-        if not services.vlm.configured:
-            problems[index] = "embedded_image_not_transcribed"
-            return
-        embedded = result.images[index]
-        image = await asyncio.to_thread(lambda: Image.open(io.BytesIO(embedded.png)).convert("RGB"))
-        try:
-            transcription = await services.transcriber.transcribe(image, False, slots)
-        except VlmError as exc:
-            problems[index] = f"embedded_image_failed:{exc.reason}"
-            return
-        texts[index] = transcription.text
-        if transcription.warnings:
-            problems[index] = "embedded_image:" + ",".join(transcription.warnings)
-
-    await asyncio.gather(*(read(i) for i in result.images))
-
-    pages = []
-    for page_index, page in enumerate(result.pages):
-        warnings = list(page.warnings)
-        used_vlm = False
-
-        def replace(match: re.Match[str], warnings: list[str] = warnings) -> str:
-            nonlocal used_vlm
-            index = int(match.group(1))
-            if index not in result.images:
-                return ""  # small image (logo, icon): skipped
-            if index in problems and problems[index] not in warnings:
-                warnings.append(problems[index])
-            if index in texts:
-                used_vlm = True
-                return texts[index]  # may be empty: a picture without text
-            return IMAGE_NOT_TRANSCRIBED
-
-        markdown = IMAGE_TOKEN_RE.sub(replace, page.markdown)
-        markdown = "\n\n".join(part for part in (p.strip("\n") for p in markdown.split("\n\n")) if part.strip())
-        method: Method = "mixed" if used_vlm else "docling"
-        pages.append(PageResult(index=page_index, markdown=markdown, method=method, warnings=warnings))
-    return pages
+    resolved = await embedded.resolve([(p.markdown, p.warnings) for p in result.pages], result.images, services, slots)
+    return [
+        PageResult(index=i, markdown=markdown, method="mixed" if used_vlm else "docling", warnings=warnings)
+        for i, (markdown, warnings, used_vlm) in enumerate(resolved)
+    ]
 
 
 async def _office(data: bytes, kind: str, services: Services, slots: asyncio.Semaphore) -> list[PageResult]:
@@ -91,8 +48,37 @@ async def _office(data: bytes, kind: str, services: Services, slots: asyncio.Sem
     return await _resolve_images(result, services, slots)
 
 
-async def extract(data: bytes, detected: Detected, services: Services) -> list[PageResult]:
-    """Turn one document into pages. Raises ApiError for whole-document failures."""
+async def _extract(
+    data: bytes, detected: Detected, services: Services, deadline: float, wanted: set[int] | None
+) -> list[PageResult]:
+    kind = detected.type
+    # Per-request cap on parallel VLM calls so one large document cannot starve the others.
+    slots = asyncio.Semaphore(services.settings.vlm_request_concurrency)
+
+    if kind in _PASSTHROUGH:
+        return extract_text(data, detected)
+    if kind in _OFFICE:
+        return await _office(data, kind.value, services, slots)
+    if kind is DocType.IMAGE:
+        return await extract_image(data, services, slots)
+    if kind is DocType.PDF:
+        return await extract_pdf(data, services, slots, deadline, wanted)
+    if kind in _LEGACY or kind is DocType.ODG:
+        assert kind.value in TARGETS
+        converted, new_kind = await services.libreoffice.convert(data, kind.value)
+        if new_kind == "pdf":  # drawings have no text structure to convert to
+            return await extract_pdf(converted, services, slots, deadline, wanted)
+        return await _office(converted, new_kind, services, slots)
+    raise unsupported_type(f"File type '{kind.value}' is not supported yet.")
+
+
+async def extract(
+    data: bytes, detected: Detected, services: Services, wanted: set[int] | None = None
+) -> list[PageResult]:
+    """Turn one document into pages. Raises ApiError for whole-document failures.
+
+    `wanted` lets paginated formats skip pages nobody asked for; the caller still filters.
+    """
     started = time.perf_counter()
     kind = detected.type
     if kind is DocType.EMPTY:
@@ -102,21 +88,14 @@ async def extract(data: bytes, detected: Detected, services: Services) -> list[P
     if kind is DocType.ZIP:
         raise unsupported_type("ZIP archives are not supported.")
 
-    # Per-request cap on parallel VLM calls so one large document cannot starve the others.
-    slots = asyncio.Semaphore(services.settings.vlm_request_concurrency)
-
-    if kind in _PASSTHROUGH:
-        pages = extract_text(data, detected)
-    elif kind in _OFFICE:
-        pages = await _office(data, kind.value, services, slots)
-    elif kind is DocType.IMAGE:
-        pages = await extract_image(data, services, slots)
-    elif kind in _LEGACY:
-        assert kind.value in TARGETS
-        converted, new_kind = await services.libreoffice.convert(data, kind.value)
-        pages = await _office(converted, new_kind, services, slots)
-    else:
-        raise unsupported_type(f"File type '{kind.value}' is not supported yet.")
+    budget = services.settings.request_budget_s
+    deadline = asyncio.get_running_loop().time() + budget
+    try:
+        # PDFs deliver what is finished at the deadline; the hard timeout is the backstop for everything else.
+        async with asyncio.timeout(budget + 5):
+            pages = await _extract(data, detected, services, deadline, wanted)
+    except TimeoutError:
+        raise ApiError(504, "budget_exceeded", "The document could not be processed within the time budget.") from None
 
     if len(pages) > services.settings.max_pages:
         raise unprocessable(f"The document has more than {services.settings.max_pages} pages.", "too_many_pages")

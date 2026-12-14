@@ -15,6 +15,7 @@ from katdocextract.filestore import FileStore
 from katdocextract.libreoffice import LibreOffice, find_soffice
 from katdocextract.logging import log, setup_logging
 from katdocextract.middleware import RequestGuard
+from katdocextract.pipeline.pdf import pdf_options
 from katdocextract.services import Services
 from katdocextract.signing import FILES_PREFIXES, Signer
 from katdocextract.vlm.client import VlmClient
@@ -79,7 +80,7 @@ def create_app(settings: Settings | None = None, vlm_transport: AsyncBaseTranspo
 
     profile = load_profile(settings)
     vlm = VlmClient(settings, profile, transport=vlm_transport)
-    app.state.services = Services(
+    services = Services(
         settings=settings,
         vlm=vlm,
         transcriber=Transcriber(vlm),
@@ -88,6 +89,9 @@ def create_app(settings: Settings | None = None, vlm_transport: AsyncBaseTranspo
             find_soffice(settings.libreoffice_cmd), settings.libreoffice_timeout_s, settings.libreoffice_concurrency
         ),
     )
+
+    services.pool.pdf_options = pdf_options(services)
+    app.state.services = services
 
     install_error_handlers(app)
     # Largest legitimate body: a base64 data URL of a max-size file inside JSON.

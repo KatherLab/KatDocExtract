@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,8 +17,17 @@ API_KEY = "test-key-1"
 AUTH = {"Authorization": f"Bearer {API_KEY}"}
 
 
+# Docling's layout and table models. In the container they are baked into the image.
+MODELS = next(
+    (p for p in (os.environ.get("DOCLING_ARTIFACTS_PATH", ""), "models", "spikes/.models") if p and Path(p).is_dir()),
+    None,
+)
+needs_models = pytest.mark.skipif(MODELS is None, reason="Docling models not available (scripts/download_models.py)")
+
+
 def make_settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
+        "docling_artifacts_path": MODELS,
         "api_keys": f"{API_KEY}, test-key-2",
         "signing_secret": "unit-test-secret",
         "docling_workers": 0,  # in-process: fast startup; the real pool has its own test

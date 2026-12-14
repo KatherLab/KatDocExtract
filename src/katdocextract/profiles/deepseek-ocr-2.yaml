@@ -4,6 +4,8 @@ name: deepseek-ocr-2
 use_system_prompt: false
 page_prompt: "<|grounding|>Convert the document to markdown."
 reasoning_effort: ""
+# Reines OCR-Modell: beantwortet keine Fragen, also keine Orientierungserkennung über dieses Profil.
+orientation_prompt: ""
 extra_body:
   skip_special_tokens: false
   vllm_xargs:

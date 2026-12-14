@@ -7,6 +7,9 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
+# Docling's layout and table models are baked into the image: the service never downloads anything.
+COPY scripts/download_models.py ./scripts/download_models.py
+RUN .venv/bin/python scripts/download_models.py /opt/models
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
 
@@ -23,13 +26,16 @@ ENV PYTHONUNBUFFERED=1 \
     TMPDIR=/tmp \
     HOME=/tmp \
     HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1
+    TRANSFORMERS_OFFLINE=1 \
+    DOCLING_ARTIFACTS_PATH=/opt/models
+COPY --from=builder /opt/models /opt/models
 WORKDIR /app
 
 # ---------- test: runtime plus dev tools, used by CI and local verification ----------
 FROM base AS test
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /usr/local/bin/uv
-ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/venv
+# HOME is /tmp here: pin the cache to the build cache mount so it does not end up in the image.
+ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/venv UV_CACHE_DIR=/root/.cache/uv
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-install-project
 COPY src ./src

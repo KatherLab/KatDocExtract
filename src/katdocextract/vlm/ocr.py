@@ -9,7 +9,7 @@ from PIL import Image
 
 from katdocextract import imaging
 from katdocextract.logging import log
-from katdocextract.vlm.client import VlmClient
+from katdocextract.vlm.client import VlmClient, VlmError
 from katdocextract.vlm.output import INCOMPLETE_MARKER, clean, find_loop, join_tiles
 
 
@@ -25,6 +25,34 @@ class Transcriber:
         self.client = client
         self.quality_events: dict[str, int] = {}
 
+    def count_event(self, reason: str, index: int | None) -> None:
+        self._event(reason, index)
+
+    async def upright(
+        self, image: Image.Image, request_slots: asyncio.Semaphore | None = None, index: int | None = None
+    ) -> Image.Image:
+        """Turn a scan the right way up. Asks the model which of four rotations is readable.
+
+        Any doubt (no answer, unreachable model) leaves the image as it is.
+        """
+        prompt = self.client.profile.orientation_prompt
+        if not prompt or not await asyncio.to_thread(imaging.has_content, image):
+            return image
+        url = await asyncio.to_thread(lambda: imaging.to_data_url(imaging.orientation_sheet(image), False))
+        try:
+            completion = await self.client.complete(url, request_slots, prompt=prompt, max_tokens=4)
+        except VlmError:
+            return image
+        answer = clean(completion.text).strip().upper()[:1]
+        if answer not in imaging.SHEET_LABELS:
+            self._event("orientation_unknown", index)
+            return image
+        angle = imaging.SHEET_ANGLES[imaging.SHEET_LABELS.index(answer)]
+        if not angle:
+            return image
+        self._event("page_rotated", index)
+        return await asyncio.to_thread(lambda: image.rotate(-angle, expand=True))
+
     def _event(self, reason: str, index: int | None) -> None:
         self.quality_events[reason] = self.quality_events.get(reason, 0) + 1
         log.warning("quality_event", extra={"reason": reason, "page": index})
@@ -38,7 +66,10 @@ class Transcriber:
     ) -> Transcription:
         """Raises VlmError when the model cannot be reached; quality problems become warnings."""
         parts = await asyncio.gather(
-            *(self._tile(tile, photo, request_slots, index, depth=0) for tile in imaging.tiles(image))
+            *(
+                self._tile(tile, photo, request_slots, index, depth=0)
+                for tile in imaging.tiles(image, max_edge=self.client.profile.max_image_edge_px)
+            )
         )
         warnings: list[str] = []
         for part in parts:

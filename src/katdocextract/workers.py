@@ -14,14 +14,16 @@ from katdocextract.errors import ApiError
 from katdocextract.logging import log
 
 
-def _init_worker() -> None:
+def _init_worker(pdf_options: Any) -> None:
     import logging
 
     # Workers stay quiet: third-party libraries may log samples of what they parse.
     logging.getLogger().setLevel(logging.ERROR)
-    from katdocextract.pipeline import office
+    from katdocextract.pipeline import office, pdf_worker
 
     office.warm_up()
+    if pdf_options is not None:
+        pdf_worker.warm_up(pdf_options)  # loads the layout and table models
 
 
 def _noop() -> bool:
@@ -31,7 +33,8 @@ def _noop() -> bool:
 class WorkerPool:
     """`workers=0` runs jobs in threads of the main process (tests, debugging)."""
 
-    def __init__(self, name: str, workers: int, max_queue: int) -> None:
+    def __init__(self, name: str, workers: int, max_queue: int, pdf_options: Any = None) -> None:
+        self.pdf_options = pdf_options
         self.name = name
         self.workers = workers
         self.max_queue = max_queue
@@ -45,7 +48,9 @@ class WorkerPool:
     def _spawn(self) -> None:
         if self.workers > 0:
             ctx = multiprocessing.get_context("spawn")
-            self._executor = ProcessPoolExecutor(self.workers, mp_context=ctx, initializer=_init_worker)
+            self._executor = ProcessPoolExecutor(
+                self.workers, mp_context=ctx, initializer=_init_worker, initargs=(self.pdf_options,)
+            )
 
     async def start(self) -> None:
         self._spawn()

@@ -29,3 +29,6 @@ spikes/.venv/
 spikes/.models/
 spikes/out/
 .venv/
+
+# Docling models (scripts/download_models.py)
+models/

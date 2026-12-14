@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import secrets
 from functools import lru_cache
 from pathlib import Path
@@ -47,6 +48,18 @@ class Settings(BaseSettings):
     max_sheet_cells: int = Field(default=5000, gt=0)
     table_html_for_spans: bool = True
 
+    # --- PDF ---
+    render_dpi: int = Field(default=200, ge=72, le=600)
+    trust_scanner_ocr_layer: bool = False
+    orientation_detection: bool = True
+    pdf_min_text_coverage: float = Field(default=0.95, ge=0, le=1)
+    docling_device: str = "cpu"  # cpu | cuda | mps | auto
+    docling_threads: int = Field(default=0, ge=0)  # per worker; 0 = cores / workers, at most 4
+    docling_artifacts_path: Path | None = None
+
+    # --- Limits ---
+    request_budget_s: float = Field(default=270, gt=0)
+
     # --- Response ---
     extended_response: bool = True
 
@@ -65,6 +78,14 @@ class Settings(BaseSettings):
     vlm_retry_backoff_s: float = Field(default=0.5, ge=0)
     max_image_edge_px: int = Field(default=2048, ge=256)
     ocr_prompt_file: Path | None = None
+
+    @property
+    def docling_threads_effective(self) -> int:
+        if self.docling_threads:
+            return self.docling_threads
+        cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+        # More threads than cores per worker makes the workers fight each other.
+        return max(1, min(4, cores // max(1, self.docling_workers)))
 
     @property
     def max_file_bytes(self) -> int:

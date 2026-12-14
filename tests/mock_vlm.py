@@ -40,6 +40,9 @@ class MockVlm(httpx.AsyncBaseTransport):
         self.inflight = 0
         self.max_inflight = 0
         self.models_ok = True
+        self.orientation: Callable[[Image.Image], str] | str = "A"  # answer to "which field is upright?"
+        self.orientation_calls = 0
+        self.delay = 0.01
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/models"):
@@ -47,6 +50,9 @@ class MockVlm(httpx.AsyncBaseTransport):
         payload = json.loads(request.content)
         url = payload["messages"][-1]["content"][0]["image_url"]["url"]
         image = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
+        if "viermal" in payload["messages"][-1]["content"][1]["text"]:
+            self.orientation_calls += 1
+            return completion(self.orientation if isinstance(self.orientation, str) else self.orientation(image))
         self.payloads.append(payload)
         self.images.append(image)
         number = len(self.payloads)
@@ -55,7 +61,7 @@ class MockVlm(httpx.AsyncBaseTransport):
         try:
             import asyncio
 
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(self.delay)
             reply = self.script if isinstance(self.script, str) else self.script(number, image, payload)
         finally:
             self.inflight -= 1

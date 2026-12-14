@@ -27,6 +27,13 @@ class Profile:
     max_image_edge_px: int
     max_tokens: int
     strip_patterns: tuple[re.Pattern[str], ...] = field(default_factory=tuple)
+    orientation_prompt: str = ""  # empty: the model is never asked about page orientation
+
+
+ORIENTATION_PROMPT = (
+    "Das Bild zeigt dieselbe Seite viermal in unterschiedlicher Drehung, beschriftet mit A, B, C und D. "
+    "In welchem Feld steht der Text aufrecht und ist normal lesbar? Antworte nur mit dem Buchstaben."
+)
 
 
 def split_prompt(text: str) -> tuple[str, str]:
@@ -71,4 +78,7 @@ def load_profile(settings: Settings) -> Profile:
         max_image_edge_px=int(pick("max_image_edge_px", "max_image_edge_px")),
         max_tokens=int(pick("max_tokens", "vlm_max_tokens")),
         strip_patterns=tuple(re.compile(p, re.DOTALL) for p in raw.get("strip_patterns") or []),
+        orientation_prompt=str(raw.get("orientation_prompt", ORIENTATION_PROMPT))
+        if settings.orientation_detection
+        else "",
     )

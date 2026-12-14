@@ -122,3 +122,231 @@ def odt() -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+# ---------- PDF (reportlab, synthetic content only) ----------
+
+
+def scan_image(lines: list[str], size: tuple[int, int] = (1240, 1754)) -> bytes:
+    """A "scanned" page: black text on white, as PNG."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", size, "white")
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(max(18, size[1] // 40))
+    for i, line in enumerate(lines):
+        draw.text((size[0] // 12, size[1] // 12 + i * size[1] // 20), line, fill="black", font=font)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _canvas():  # type: ignore[no-untyped-def]
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4, invariant=1)
+    c.setFont("Helvetica", 11)
+    return c, buf, A4[0], A4[1]
+
+
+def _image(data: bytes):  # type: ignore[no-untyped-def]
+    from reportlab.lib.utils import ImageReader
+
+    return ImageReader(io.BytesIO(data))
+
+
+def pdf_digital(pages: int = 2) -> bytes:
+    """Running header and footer, heading, paragraphs, a ruled table and a table with merged cells."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    styles = getSampleStyleSheet()
+    height = A4[1]
+
+    def furniture(c, _doc) -> None:  # type: ignore[no-untyped-def]
+        c.setFont("Helvetica", 8)
+        c.drawString(40, height - 30, "KOPFZEILE Universitätsklinikum Musterstadt")
+        c.drawString(40, 25, f"FUSSZEILE Seite {c.getPageNumber()}")
+
+    grid = TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.black)])
+    story: list[object] = []
+    for p in range(pages):
+        story.append(Paragraph(f"Abschnitt {p + 1} Anamnese", styles["Heading2"]))
+        for i in range(3):
+            story.append(Paragraph(f"ABSATZ{p + 1}.{i} {BODY}", styles["BodyText"]))
+        lab = Table(LAB)
+        lab.setStyle(grid)
+        story += [lab, Spacer(1, 12), Paragraph(f"Medikation {p + 1} bei Entlassung:", styles["BodyText"])]
+        merged = Table(
+            [["VERBUNDEN Medikation", "", ""], ["Ramipril", "5 mg", "1-0-0"], ["Metformin", "1000 mg", "1-0-1"]]
+        )
+        merged.setStyle(TableStyle([*grid.getCommands(), ("SPAN", (0, 0), (2, 0))]))
+        story += [merged, PageBreak()]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, invariant=1).build(story, onFirstPage=furniture, onLaterPages=furniture)
+    return buf.getvalue()
+
+
+def pdf_mixed() -> bytes:
+    """Page 1 digital, 2 full-page scan, 3 digital with a pasted screenshot, 4 scan with a (bad) invisible OCR layer."""
+    c, buf, w, h = _canvas()
+    scan = scan_image(["SCAN Entlassbrief", "Kalium 5,4 mmol/l"])
+    c.drawString(60, h - 80, "DIGITAL1 Dies ist eine digitale Seite mit Kalium 5,4 mmol/l.")
+    c.showPage()
+    c.drawImage(_image(scan), 0, 0, width=w, height=h)
+    c.showPage()
+    c.drawString(60, h - 80, "DIGITAL3 Text oberhalb des eingefügten Screenshots.")
+    c.drawImage(_image(scan_image(["SCREENSHOT Natrium 139 mmol/l"], (900, 300))), 60, h - 300, width=450, height=150)
+    c.drawString(60, h - 340, "DIGITAL3 Text unterhalb des Screenshots.")
+    c.showPage()
+    c.drawImage(_image(scan), 0, 0, width=w, height=h)
+    text = c.beginText(60, h - 80)
+    text.setTextRenderMode(3)  # invisible, like a scanner's OCR layer
+    text.setFont("Helvetica", 11)
+    text.textLine("SCAN Entlassbnef Kaliurn 5.4 mmoI/l")  # deliberately bad OCR
+    c.drawText(text)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_scan(pages: int = 1, rotate: int = 0) -> bytes:
+    """Full-page scans without any text layer. `rotate`: the scan was fed in turned by that many degrees."""
+    from PIL import Image
+
+    c, buf, w, h = _canvas()
+    for p in range(pages):
+        data = scan_image([f"SCAN Seite {p + 1}", "Kalium 5,4 mmol/l"])
+        if rotate:
+            img = Image.open(io.BytesIO(data)).rotate(-rotate, expand=True).resize((1240, 1754))
+            out = io.BytesIO()
+            img.save(out, "PNG")
+            data = out.getvalue()
+        c.drawImage(_image(data), 0, 0, width=w, height=h)
+        c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_form() -> bytes:
+    c, buf, _w, h = _canvas()
+    c.drawString(60, h - 80, "FORMULAR Aufnahmebogen der Klinik für Innere Medizin Musterstadt")
+    c.drawString(60, h - 120, "Name:")
+    c.acroForm.textfield(
+        name="name", value="FELDWERT Mustermann", x=160, y=h - 128, width=250, height=20, borderWidth=0
+    )
+    c.drawString(60, h - 160, "Nüchtern:")
+    c.acroForm.checkbox(name="n", checked=True, x=160, y=h - 165, size=14)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_rotated() -> bytes:
+    """A landscape page stored with /Rotate 90: upright when displayed."""
+    c, buf, w, _h = _canvas()
+    c.setPageRotation(90)
+    c.translate(w, 0)
+    c.rotate(90)
+    for i in range(6):
+        c.drawString(60, w - 80 - i * 20, f"GEDREHT Zeile {i} Kalium 5,4 mmol/l und noch etwas Text dazu")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_figure() -> bytes:
+    """A vector chart whose labels are digital text."""
+    c, buf, _w, h = _canvas()
+    c.drawString(60, h - 80, "GRAFIK Seite mit einem Diagramm, dessen Beschriftung digitaler Text ist.")
+    c.rect(100, 400, 400, 250)
+    for i, value in enumerate([40, 120, 80, 200]):
+        c.setFillColorRGB(0.2, 0.4, 0.8)
+        c.rect(140 + i * 90, 430, 50, value, fill=1)
+        c.setFillColorRGB(0, 0, 0)
+        c.drawString(140 + i * 90, 415, f"ACHSE{i}")
+        c.drawString(145 + i * 90, 435 + value, f"WERT{value}")
+    c.drawString(60, 360, "GRAFIK Text unter dem Diagramm mit Kalium 5,4 mmol/l.")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_garbled() -> bytes:
+    c, buf, _w, h = _canvas()
+    for i in range(10):
+        c.drawString(60, h - 80 - i * 20, "Xkcw qzrt bnmpf trwq  hjkl wrtz pfgh xcvb nmqw ")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_letterhead(pages: int = 3) -> bytes:
+    """Digital pages that all carry the same large raster image."""
+    c, buf, _w, h = _canvas()
+    logo = scan_image(["BRIEFKOPF Klinik Musterstadt"], (900, 320))
+    for p in range(pages):
+        c.drawImage(_image(logo), 60, h - 160, width=300, height=107)
+        c.drawString(60, h - 200, f"BRIEF Seite {p + 1}: Dies ist digitaler Text mit Kalium 5,4 mmol/l.")
+        c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_with_blank_page() -> bytes:
+    c, buf, _w, h = _canvas()
+    c.drawString(60, h - 80, "ERSTE Seite mit digitalem Text und Kalium 5,4 mmol/l.")
+    c.showPage()
+    c.showPage()
+    c.drawString(60, h - 80, "DRITTE Seite mit digitalem Text und Natrium 139 mmol/l.")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def pdf_protected(user_password: str) -> bytes:
+    """With a user password the file cannot be opened; with only an owner password it is merely restricted."""
+    from reportlab.lib.pdfencrypt import StandardEncryption
+    from reportlab.pdfgen import canvas
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, encrypt=StandardEncryption(user_password, ownerPassword="owner", canCopy=0))
+    c.drawString(60, 700, "EINGESCHRAENKT lesbar ohne Passwort, Kalium 5,4 mmol/l")
+    c.save()
+    return buf.getvalue()
+
+
+def odg() -> bytes:
+    """A minimal OpenDocument drawing with one text box."""
+    import zipfile
+
+    ns = (
+        'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+        'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"'
+    )
+    content = (
+        f'<?xml version="1.0" encoding="UTF-8"?><office:document-content {ns} office:version="1.2"><office:body>'
+        '<office:drawing><draw:page draw:name="page1">'
+        '<draw:frame svg:x="2cm" svg:y="2cm" svg:width="15cm" svg:height="2cm"><draw:text-box>'
+        "<text:p>ODG Zeichnung mit Text: Kalium 5,4 mmol/l und Größe 1,82 m</text:p>"
+        "</draw:text-box></draw:frame></draw:page></office:drawing></office:body></office:document-content>"
+    )
+    mime = "application/vnd.oasis.opendocument.graphics"
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">'
+        f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("mimetype"), mime)  # first and uncompressed, as ODF requires
+        zf.writestr("content.xml", content, zipfile.ZIP_DEFLATED)
+        zf.writestr("META-INF/manifest.xml", manifest, zipfile.ZIP_DEFLATED)
+    return buf.getvalue()

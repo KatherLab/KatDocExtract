@@ -46,5 +46,6 @@ halbieren sich die Schwellen.
 
 - LiteLLM: reicht es `reasoning_effort="none"` unverändert an vLLM durch, und antwortet Qwen4 dann ohne Reasoning?
   `katdoc`-seitig fällt ein Fehler auf: Log-Warnung `vlm_reasoning_tokens`, Zähler `tokens["reasoning"]`.
-- Orientierungserkennung für gedrehte Scans (Meilenstein 4). Fotos werden nur nach EXIF gedreht.
+- Orientierungserkennung: seit Meilenstein 4 für Scanseiten in PDFs und für TIFF (siehe `pdf-notes.md`).
+  Fotos werden nur nach EXIF gedreht.
 - Bildbeschreibungen (`DESCRIBE_FIGURES`) gibt es noch nicht.

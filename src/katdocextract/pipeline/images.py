@@ -18,13 +18,16 @@ def require_vlm(services: Services) -> None:
 
 
 async def transcribe_frame(
-    frame: imaging.Frame, index: int, services: Services, slots: asyncio.Semaphore
+    frame: imaging.Frame, index: int, services: Services, slots: asyncio.Semaphore, orient: bool = False
 ) -> PageResult:
     started = time.perf_counter()
     page = PageResult(index=index, markdown="", method="vlm", dpi=frame.dpi or 72)
     page.width, page.height = frame.image.size
     try:
-        result = await services.transcriber.transcribe(frame.image, frame.photo, slots, index)
+        image = frame.image
+        if orient:
+            image = await services.transcriber.upright(image, slots, index)
+        result = await services.transcriber.transcribe(image, frame.photo, slots, index)
         page.markdown, page.warnings = result.text, result.warnings
     except VlmError as exc:
         page.markdown, page.failed = FAILED_PAGE_MARKER, True
@@ -36,4 +39,9 @@ async def transcribe_frame(
 async def extract_image(data: bytes, services: Services, slots: asyncio.Semaphore) -> list[PageResult]:
     require_vlm(services)
     frames = await asyncio.to_thread(imaging.load_frames, data, services.settings.max_pages)
-    return list(await asyncio.gather(*(transcribe_frame(f, i, services, slots) for i, f in enumerate(frames))))
+    orient = services.settings.orientation_detection
+    return list(
+        await asyncio.gather(
+            *(transcribe_frame(f, i, services, slots, orient=orient and f.scan) for i, f in enumerate(frames))
+        )
+    )

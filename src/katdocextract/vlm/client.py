@@ -72,17 +72,17 @@ class VlmClient:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    def _payload(self, image_url: str) -> dict[str, Any]:
+    def _payload(self, image_url: str, prompt: str | None, max_tokens: int | None) -> dict[str, Any]:
         p = self.profile
         messages: list[dict[str, Any]] = []
-        if p.system_prompt:
+        if p.system_prompt and prompt is None:
             messages.append({"role": "system", "content": p.system_prompt})
         messages.append(
             {
                 "role": "user",
                 "content": [
                     {"type": "image_url", "image_url": {"url": image_url}},
-                    {"type": "text", "text": p.page_prompt},
+                    {"type": "text", "text": prompt or p.page_prompt},
                 ],
             }
         )
@@ -90,16 +90,26 @@ class VlmClient:
             "model": p.model,
             "messages": messages,
             "temperature": 0,
-            "max_tokens": p.max_tokens,
+            "max_tokens": max_tokens or p.max_tokens,
         }
         if p.reasoning_effort:
             payload["reasoning_effort"] = p.reasoning_effort  # top-level, e.g. "none" to disable thinking
         payload.update(p.extra_body)
         return payload
 
-    async def complete(self, image_url: str, request_slots: asyncio.Semaphore | None = None) -> Completion:
-        """One transcription call, with retries on 429/5xx/timeouts. Raises VlmError."""
-        payload = self._payload(image_url)
+    async def complete(
+        self,
+        image_url: str,
+        request_slots: asyncio.Semaphore | None = None,
+        prompt: str | None = None,
+        max_tokens: int | None = None,
+    ) -> Completion:
+        """One call, with retries on 429/5xx/timeouts. Raises VlmError.
+
+        Without `prompt` this is a transcription with the profile's prompts; with it, a short
+        question about the image (no system prompt).
+        """
+        payload = self._payload(image_url, prompt, max_tokens)
         if request_slots is not None:
             await request_slots.acquire()
         try:

@@ -8,7 +8,7 @@ import math
 import warnings
 from dataclasses import dataclass
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
 from katdocextract.errors import too_large, unprocessable
 
@@ -27,11 +27,17 @@ TILE_ASPECT = 2.2  # longer/shorter edge above which an image is cut into tiles
 TILE_OVERLAP = 0.10
 
 
+SHEET_LABELS = "ABCD"
+SHEET_ANGLES = (0, 90, 180, 270)  # clockwise rotation shown in field A, B, C, D
+_SHEET_TILE = 512
+
+
 @dataclass
 class Frame:
     image: Image.Image  # RGB, upright
     photo: bool
     dpi: int
+    scan: bool = False  # a scanner product whose orientation is unknown (no EXIF to rely on)
 
 
 def _to_rgb(img: Image.Image) -> Image.Image:
@@ -58,7 +64,9 @@ def load_frames(data: bytes, max_frames: int) -> list[Frame]:
         for index in range(count):
             img.seek(index)
             dpi = img.info.get("dpi", (0, 0))[0]
-            frames.append(Frame(_to_rgb(img), fmt in _PHOTO_FORMATS, round(float(dpi)) if dpi else 0))
+            frames.append(
+                Frame(_to_rgb(img), fmt in _PHOTO_FORMATS, round(float(dpi)) if dpi else 0, scan=fmt == "TIFF")
+            )
         return frames
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise too_large("The image has too many pixels.") from None
@@ -75,14 +83,16 @@ def fit(img: Image.Image, max_edge: int) -> Image.Image:
     return img.resize((max(1, round(img.width * ratio)), max(1, round(img.height * ratio))), Image.Resampling.LANCZOS)
 
 
-def tiles(img: Image.Image, force: int = 0) -> list[Image.Image]:
+def tiles(img: Image.Image, force: int = 0, max_edge: int = 0) -> list[Image.Image]:
     """Cut very long images (screenshots, endless scans) into overlapping tiles along the long edge.
 
     `force` requests at least that many tiles regardless of the aspect ratio (retry at higher detail).
+    An image that fits into `max_edge` is sent whole: nothing would be gained by cutting a banner.
     """
     w, h = img.size
     long_edge, short_edge = max(w, h), max(1, min(w, h))
-    count = max(force, math.ceil(long_edge / (short_edge * 1.4)) if long_edge / short_edge > TILE_ASPECT else 1)
+    elongated = long_edge / short_edge > TILE_ASPECT and long_edge > max_edge
+    count = max(force, math.ceil(long_edge / (short_edge * 1.4)) if elongated else 1)
     if count <= 1:
         return [img]
     vertical = h >= w
@@ -106,6 +116,24 @@ def has_content(img: Image.Image) -> bool:
     background = max(range(256), key=histogram.__getitem__)
     different = sum(count for value, count in enumerate(histogram) if abs(value - background) > 48)
     return different >= 12
+
+
+def orientation_sheet(img: Image.Image) -> Image.Image:
+    """The page in all four rotations on one labelled sheet, for asking a model which one is upright."""
+    gap, top = 20, 60
+    sheet = Image.new("RGB", (2 * _SHEET_TILE + 3 * gap, 2 * (_SHEET_TILE + top) + gap), "white")
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(40)
+    small = img.copy()
+    small.thumbnail((_SHEET_TILE, _SHEET_TILE), Image.Resampling.BILINEAR)
+    for i, angle in enumerate(SHEET_ANGLES):
+        tile = small.rotate(-angle, expand=True) if angle else small
+        x = gap + (i % 2) * (_SHEET_TILE + gap)
+        y = top + (i // 2) * (_SHEET_TILE + top)
+        sheet.paste(tile, (x + (_SHEET_TILE - tile.width) // 2, y + (_SHEET_TILE - tile.height) // 2))
+        draw.rectangle((x, y, x + _SHEET_TILE - 1, y + _SHEET_TILE - 1), outline="red", width=3)
+        draw.text((x + _SHEET_TILE // 2 - 12, y - 52), SHEET_LABELS[i], font=font, fill="red")
+    return sheet
 
 
 def to_data_url(img: Image.Image, photo: bool) -> str:

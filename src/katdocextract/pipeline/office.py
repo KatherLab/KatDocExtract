@@ -88,7 +88,10 @@ def _has_spans(table: Any) -> bool:
     return any(c.row_span > 1 or c.col_span > 1 for c in table.data.table_cells)
 
 
-def _serializer(doc: Any, opts: OfficeOptions, layers: set[Any], pages: set[int] | None = None) -> Any:
+def _serializer(
+    doc: Any, opts: OfficeOptions, layers: set[Any], pages: set[int] | None = None, picture_text: bool = False
+) -> Any:
+    """`picture_text`: also emit text items that sit inside a picture (labels of a digital chart)."""
     from docling_core.transforms.serializer.common import create_ser_result
     from docling_core.transforms.serializer.markdown import (
         MarkdownDocSerializer,
@@ -101,6 +104,8 @@ def _serializer(doc: Any, opts: OfficeOptions, layers: set[Any], pages: set[int]
         def serialize(self, *, item: Any, doc_serializer: Any, doc: Any, **kwargs: Any) -> Any:
             # GFM cannot express merged cells (Docling repeats the text in every spanned column),
             # so those tables are emitted as HTML.
+            if item.self_ref in doc_serializer.get_excluded_refs(**kwargs):  # e.g. not on the requested page
+                return create_ser_result()
             if opts.table_html_for_spans and not kwargs.get("_nested_in_table") and _has_spans(item):
                 return create_ser_result(text=item.export_to_html(doc=doc, add_caption=True), span_source=item)
             return super().serialize(item=item, doc_serializer=doc_serializer, doc=doc, **kwargs)
@@ -109,7 +114,13 @@ def _serializer(doc: Any, opts: OfficeOptions, layers: set[Any], pages: set[int]
         def serialize(self, *, item: Any, doc_serializer: Any, doc: Any, **kwargs: Any) -> Any:
             index = int(item.self_ref.rsplit("/", 1)[1])
             kwargs = {**kwargs, "image_placeholder": IMAGE_TOKEN.format(index)}
-            return super().serialize(item=item, doc_serializer=doc_serializer, doc=doc, **kwargs)
+            result = super().serialize(item=item, doc_serializer=doc_serializer, doc=doc, **kwargs)
+            if not picture_text or not result.text:
+                return result
+            # Docling keeps text found inside a picture region as its children and does not print it.
+            inner = [doc_serializer.serialize(item=child.resolve(doc)).text.strip() for child in item.children]
+            text = "\n\n".join([result.text, *(t for t in inner if t)])
+            return create_ser_result(text=text, span_source=item)
 
     return MarkdownDocSerializer(
         doc=doc,
