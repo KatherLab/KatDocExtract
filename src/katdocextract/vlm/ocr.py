@@ -53,6 +53,18 @@ class Transcriber:
         self._event("page_rotated", index)
         return await asyncio.to_thread(lambda: image.rotate(-angle, expand=True))
 
+    async def describe(self, image: Image.Image, request_slots: asyncio.Semaphore | None = None) -> str:
+        """A short description of a picture without text, or "" when descriptions are off or fail."""
+        profile = self.client.profile
+        if not profile.describe_prompt or not await asyncio.to_thread(imaging.has_content, image):
+            return ""
+        url = await asyncio.to_thread(lambda: imaging.to_data_url(imaging.fit(image, profile.max_image_edge_px), True))
+        try:
+            completion = await self.client.complete(url, request_slots, prompt=profile.describe_prompt, max_tokens=300)
+        except VlmError:
+            return ""
+        return " ".join(clean(completion.text).split())
+
     def _event(self, reason: str, index: int | None) -> None:
         self.quality_events[reason] = self.quality_events.get(reason, 0) + 1
         log.warning("quality_event", extra={"reason": reason, "page": index})
@@ -74,7 +86,13 @@ class Transcriber:
         warnings: list[str] = []
         for part in parts:
             warnings.extend(w for w in part.warnings if w not in warnings)
-        return Transcription(join_tiles([p.text for p in parts]), warnings, sum(p.calls for p in parts))
+        result = Transcription(join_tiles([p.text for p in parts]), warnings, sum(p.calls for p in parts))
+        if not result.text and not result.warnings:
+            # No text in the picture. Text always wins over a description; this is only for pure figures.
+            description = await self.describe(image, request_slots)
+            if description:
+                result.text = f"> **Abbildung:** {description}"
+        return result
 
     async def _call(self, image: Image.Image, photo: bool, slots: asyncio.Semaphore | None) -> tuple[str, bool, bool]:
         """Returns (cleaned text, truncated, silent). `silent`: the raw answer was empty, as opposed

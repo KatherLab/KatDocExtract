@@ -28,11 +28,18 @@ class Profile:
     max_tokens: int
     strip_patterns: tuple[re.Pattern[str], ...] = field(default_factory=tuple)
     orientation_prompt: str = ""  # empty: the model is never asked about page orientation
+    describe_prompt: str = ""  # empty: pictures without text are not described
 
 
 ORIENTATION_PROMPT = (
     "Das Bild zeigt dieselbe Seite viermal in unterschiedlicher Drehung, beschriftet mit A, B, C und D. "
     "In welchem Feld steht der Text aufrecht und ist normal lesbar? Antworte nur mit dem Buchstaben."
+)
+
+
+DESCRIBE_PROMPT = (
+    "Beschreibe sachlich in ein bis drei Sätzen, was diese Abbildung zeigt. "
+    "Keine Vermutungen, keine Diagnosen, keine Einleitung."
 )
 
 
@@ -81,4 +88,5 @@ def load_profile(settings: Settings) -> Profile:
         orientation_prompt=str(raw.get("orientation_prompt", ORIENTATION_PROMPT))
         if settings.orientation_detection
         else "",
+        describe_prompt=str(raw.get("describe_prompt", DESCRIBE_PROMPT)) if settings.describe_figures else "",
     )

@@ -17,6 +17,7 @@ IMAGE_TOKEN_RE = re.compile(r"\[\[KATDOC_IMG:(\d+)\]\]")
 
 _PAGED = {"pptx", "odp"}
 _SHEETS = {"xlsx", "ods"}
+_FLOW = {"html", "epub"}  # one stream in document order; header/footer elements stay where they are
 
 
 @dataclass(frozen=True)
@@ -57,8 +58,9 @@ def get_converter() -> Any:
     global _converter
     if _converter is None:
         import docling.backend.msword_backend as msword
+        from docling.datamodel.backend_options import HTMLBackendOptions
         from docling.datamodel.base_models import InputFormat
-        from docling.document_converter import DocumentConverter
+        from docling.document_converter import DocumentConverter, HTMLFormatOption
 
         # Docling would otherwise shell out to LibreOffice (when installed) to rasterise DrawingML
         # shapes of every DOCX. We do not want hidden rendering; text boxes are read natively.
@@ -74,7 +76,16 @@ def get_converter() -> Any:
                 InputFormat.ODT,
                 InputFormat.ODS,
                 InputFormat.ODP,
-            ]
+                # Docling's defaults apply: no remote or local fetching, scripts and styles are dropped.
+                InputFormat.HTML,
+                InputFormat.EPUB,
+            ],
+            format_options={
+                # The <title> element is metadata, not page content; as a heading it would double the <h1>.
+                InputFormat.HTML: HTMLFormatOption(
+                    backend_options=HTMLBackendOptions(add_title=False)  # type: ignore[call-arg]
+                )
+            },
         )
     return _converter
 
@@ -290,6 +301,9 @@ def convert_office(data: bytes, kind: str, opts: OfficeOptions) -> OfficeResult:
         if opts.include_speaker_notes:
             layers.add(ContentLayer.NOTES)
         pages = _slide_pages(doc, opts, layers)
+    elif kind in _FLOW:
+        layers = {ContentLayer.BODY, ContentLayer.FURNITURE}
+        pages = [OfficePage(_serializer(doc, opts, layers).serialize().text.strip())]
     else:
         body = _serializer(doc, opts, {ContentLayer.BODY}).serialize().text.strip()
         top, bottom = _furniture(doc, opts)

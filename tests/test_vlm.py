@@ -327,3 +327,28 @@ def test_logs_do_not_contain_model_output(log_output: io.StringIO) -> None:
     logs = log_output.getvalue()
     assert "quality_event" in logs and "repetition_loop" in logs
     assert "GEHEIM" not in logs and "F32.1" not in logs and "wortgetreu" not in logs
+
+
+def test_figures_without_text_are_described_only_when_enabled() -> None:
+    mock = MockVlm("[KEIN TEXT]")
+    with app(mock) as c:
+        md = ocr(c, gen.docx(), "document_url").json()["pages"][0]["markdown"]
+    assert mock.describe_calls == 0 and "Abbildung" not in md
+
+    with app(mock, describe_figures=True) as c:
+        md = ocr(c, gen.docx(), "document_url").json()["pages"][0]["markdown"]
+    assert mock.describe_calls == 1
+    assert (
+        md.index("VOR_BILD") < md.index("> **Abbildung:** Ein Balkendiagramm mit vier Balken.") < md.index("NACH_BILD")
+    )
+
+    with app(mock, describe_figures=True) as c:  # the same for a picture sent on its own
+        assert (
+            ocr(c, page_image()).json()["pages"][0]["markdown"]
+            == "> **Abbildung:** Ein Balkendiagramm mit vier Balken."
+        )
+
+    mock = MockVlm("SCAN Text im Bild")  # a picture with text is transcribed, never described
+    with app(mock, describe_figures=True) as c:
+        md = ocr(c, gen.docx(), "document_url").json()["pages"][0]["markdown"]
+    assert mock.describe_calls == 0 and "SCAN Text im Bild" in md and "Abbildung" not in md

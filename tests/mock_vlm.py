@@ -43,6 +43,8 @@ class MockVlm(httpx.AsyncBaseTransport):
         self.orientation: Callable[[Image.Image], str] | str = "A"  # answer to "which field is upright?"
         self.orientation_calls = 0
         self.delay = 0.01
+        self.description = "Ein Balkendiagramm mit vier Balken."
+        self.describe_calls = 0
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/models"):
@@ -50,7 +52,11 @@ class MockVlm(httpx.AsyncBaseTransport):
         payload = json.loads(request.content)
         url = payload["messages"][-1]["content"][0]["image_url"]["url"]
         image = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
-        if "viermal" in payload["messages"][-1]["content"][1]["text"]:
+        prompt = payload["messages"][-1]["content"][1]["text"]
+        if "Beschreibe sachlich" in prompt:
+            self.describe_calls += 1
+            return completion(self.description)
+        if "viermal" in prompt:
             self.orientation_calls += 1
             return completion(self.orientation if isinstance(self.orientation, str) else self.orientation(image))
         self.payloads.append(payload)

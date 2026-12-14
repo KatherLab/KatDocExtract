@@ -48,6 +48,17 @@ class Settings(BaseSettings):
     max_sheet_cells: int = Field(default=5000, gt=0)
     table_html_for_spans: bool = True
 
+    # --- Containers: e-mail attachments and ZIP archives ---
+    attachment_max_depth: int = Field(default=2, ge=0)
+    max_attachments: int = Field(default=50, gt=0)
+    allow_zip: bool = False
+    zip_max_entries: int = Field(default=100, gt=0)
+    zip_max_total_mb: int = Field(default=200, gt=0)
+    zip_max_ratio: int = Field(default=100, gt=0)
+
+    # --- Figures ---
+    describe_figures: bool = False
+
     # --- PDF ---
     render_dpi: int = Field(default=200, ge=72, le=600)
     trust_scanner_ocr_layer: bool = False

@@ -49,6 +49,11 @@ def setup_logging(level: str) -> None:
         "httpcore2",
         "openai",
         "charset_normalizer",
+        "docling",
+        "docling_core",
+        "docling_ibm_models",
+        "transformers",
+        "PIL",
         "multipart",
         "python_multipart",
     ):

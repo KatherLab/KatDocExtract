@@ -350,3 +350,101 @@ def odg() -> bytes:
         zf.writestr("content.xml", content, zipfile.ZIP_DEFLATED)
         zf.writestr("META-INF/manifest.xml", manifest, zipfile.ZIP_DEFLATED)
     return buf.getvalue()
+
+
+# ---------- HTML, EPUB, e-mail, ZIP ----------
+
+HTML = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Befundbericht</title>
+<style>p { color: red; } .GEHEIM_STYLE { display: none }</style>
+<script>var GEHEIM_SCRIPT = "nicht ausgeben";</script></head>
+<body>
+<header><p>KOPF Universitätsklinikum Musterstadt</p></header>
+<h1>Befundbericht</h1>
+<p>Größe 1,82 m, Gewicht 84,5 kg, RR 135/85 mmHg, Übelkeit ≥ 3 Tage, pH &lt; 7,35 &amp; pCO2 &gt; 45.</p>
+<ul><li>Hyperkaliämie (5,4 mmol/l)</li><li>Arterielle Hypertonie</li></ul>
+<table><tr><th>Parameter</th><th>Wert</th><th>Einheit</th></tr>
+<tr><td>Kalium</td><td>5,4</td><td>mmol/l</td></tr><tr><td>CRP</td><td>&lt; 0,5</td><td>mg/dl</td></tr></table>
+<table><tr><td colspan="2">VERBUNDEN Medikation</td></tr><tr><td>Ramipril</td><td>5 mg</td></tr></table>
+<p>Externes Bild: <img src="http://tracker.invalid/pixel.png" alt="ALT_TEXT"></p>
+<script>document.write("GEHEIM_SCRIPT_2")</script>
+<footer><p>FUSS Tel. 0123 456-789</p></footer>
+</body></html>
+"""
+
+
+def html() -> bytes:
+    return HTML.encode("utf-8")
+
+
+def epub() -> bytes:
+    import zipfile
+
+    def chapter(number: int) -> str:
+        return (
+            '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            f"<title>Kapitel {number}</title></head><body><h1>Kapitel {number}</h1>"
+            f"<p>EPUB{number} Text mit Kalium 5,4 mmol/l und Größe 1,82 m.</p></body></html>"
+        )
+
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
+        'unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        '<dc:identifier id="id">urn:uuid:0</dc:identifier><dc:title>Testbuch</dc:title><dc:language>de</dc:language>'
+        '</metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest>'
+        '<spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>'
+    )
+    container = (
+        '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+        "</rootfiles></container>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
+        zf.writestr("META-INF/container.xml", container, zipfile.ZIP_DEFLATED)
+        zf.writestr("OEBPS/content.opf", opf, zipfile.ZIP_DEFLATED)
+        zf.writestr("OEBPS/c1.xhtml", chapter(1), zipfile.ZIP_DEFLATED)
+        zf.writestr("OEBPS/c2.xhtml", chapter(2), zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
+def eml(
+    attachments: list[tuple[str, bytes, str]] | None = None, *, html_only: bool = False, inner: bytes = b""
+) -> bytes:
+    """`attachments`: (file name, content, MIME type as claimed by the sender). `inner`: an attached message."""
+    import email
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["From"] = "Dr. Erika Musterärztin <erika@klinik.example>"
+    msg["To"] = "Hausarzt Müller <mueller@praxis.example>"
+    msg["Cc"] = "station3@klinik.example"
+    msg["Date"] = "Mon, 06 Apr 2026 09:15:00 +0200"
+    msg["Subject"] = "Entlassbrief Max Mustermann – Kalium 5,4 mmol/l"
+    if html_only:
+        msg.set_content("Diese Nachricht benötigt einen HTML-fähigen Client.")
+    else:
+        msg.set_content("MAILTEXT Sehr geehrter Herr Kollege,\n\nanbei der Brief. Größe 1,82 m, pH < 7,35.\n\nMfG")
+    msg.add_alternative(
+        "<html><body><p>HTMLTEXT Sehr geehrter Herr Kollege,</p><p>anbei der Brief mit <b>Kalium 5,4 mmol/l</b>, "
+        "Größe 1,82 m und einem längeren Absatz, der nur im HTML-Teil steht.</p></body></html>",
+        subtype="html",
+    )
+    for name, content, mime in attachments or []:
+        maintype, subtype = mime.split("/", 1)
+        msg.add_attachment(content, maintype=maintype, subtype=subtype, filename=name)
+    if inner:
+        msg.add_attachment(email.message_from_bytes(inner, policy=email.policy.default))
+    return msg.as_bytes()
+
+
+def zip_archive(files: dict[str, bytes]) -> bytes:
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, content in files.items():
+            zf.writestr(name, content)
+    return buf.getvalue()
