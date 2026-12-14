@@ -41,6 +41,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-install-proj
 COPY src ./src
 COPY tests ./tests
 COPY eval ./eval
+COPY deploy ./deploy
 COPY scripts ./scripts
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked
 CMD ["uv", "run", "--no-sync", "pytest", "-q"]
@@ -51,7 +52,7 @@ RUN useradd --system --uid 10001 --no-create-home --home-dir /tmp katdoc
 COPY --from=builder /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH
 USER 10001
-EXPOSE 3001
+EXPOSE 3001 9464
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3001/ready', timeout=4).status == 200 else 1)"]
 CMD ["katdocextract"]

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KatDocExtract</title>
+<link rel="stylesheet" href="ui/app.css">
+</head>
+<body>
+<main>
+  <h1>KatDocExtract</h1>
+  <p class="hint">Testseite. Das Dokument wird verarbeitet und nicht gespeichert; der API-Key bleibt nur in diesem Tab.</p>
+  <form id="form">
+    <label>API-Key <input id="key" type="password" autocomplete="off" required></label>
+    <label>Dokument <input id="file" type="file" required></label>
+    <button id="go" type="submit">Extrahieren</button>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="pages"></div>
+</main>
+<script src="ui/app.js"></script>
+</body>
+</html>

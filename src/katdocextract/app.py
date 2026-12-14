@@ -60,7 +60,9 @@ def create_app(settings: Settings | None = None, vlm_transport: AsyncBaseTranspo
                 "vlm_configured": vlm.configured,
             },
         )
+        services.metrics.serve(settings.metrics_host, settings.metrics_port)
         yield
+        services.metrics.stop()
         await services.pool.stop()
         await services.vlm.aclose()
         await app.state.filestore.stop()
@@ -75,7 +77,7 @@ def create_app(settings: Settings | None = None, vlm_transport: AsyncBaseTranspo
     )
     app.state.settings = settings
     app.state.api_keys = api_keys
-    app.state.signer = Signer(settings.load_signing_secret())
+    app.state.signer = Signer(settings.load_signing_secret(), settings.public_path)
     app.state.filestore = FileStore(settings.file_ttl_s, settings.filestore_max_bytes)
 
     profile = load_profile(settings)
@@ -95,11 +97,21 @@ def create_app(settings: Settings | None = None, vlm_transport: AsyncBaseTranspo
 
     install_error_handlers(app)
     # Largest legitimate body: a base64 data URL of a max-size file inside JSON.
-    app.add_middleware(RequestGuard, max_body_bytes=settings.max_file_bytes * 4 // 3 + 1024 * 1024)
+    services.metrics.watch(services, app.state.filestore)
+    app.add_middleware(
+        RequestGuard,
+        max_body_bytes=settings.max_file_bytes * 4 // 3 + 1024 * 1024,
+        metrics=services.metrics,
+        public_path=settings.public_path,
+    )
 
     app.include_router(health.router)
     for prefix in OCR_PREFIXES:
         app.include_router(ocr.router, prefix=prefix)
     for prefix in FILES_PREFIXES:
         app.include_router(files.router, prefix=prefix)
+    if settings.enable_ui:
+        from katdocextract.api import ui
+
+        app.include_router(ui.router)
     return app

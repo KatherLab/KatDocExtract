@@ -1,0 +1,31 @@
+# KatDocExtract unter einem Pfad auf einer Domain, die sonst LiteLLM bedient.
+#
+# LiteLLM belegt selbst /v1/files, /v1/ocr, /health und /metrics. KatDocExtract braucht deshalb
+# einen eigenen Pfad; an der Wurzel derselben Domain würden sich beide in die Quere kommen.
+#
+# In der .env von KatDocExtract:   PUBLIC_BASE_URL=https://ai.example.org/katdoc
+# In LibreChat (librechat.yaml):   ocr.baseURL: "https://ai.example.org/katdoc/v1"
+
+ai.example.org {
+	# handle_path entfernt /katdoc vor dem Weiterleiten. Mit "handle /katdoc/*" (Pfad bleibt) geht es
+	# genauso: der Dienst nimmt beide Formen an, solange PUBLIC_BASE_URL gesetzt ist.
+	handle_path /katdoc/* {
+		# 50 MB Datei werden als Base64 in JSON rund 68 MB.
+		request_body {
+			max_size 80MB
+		}
+		reverse_proxy katdocextract:3001 {
+			transport http {
+				# Länger als REQUEST_BUDGET_S (270 s), kürzer wäre ein Abbruch durch den Proxy.
+				response_header_timeout 310s
+			}
+		}
+	}
+
+	# Alles andere wie bisher an LiteLLM.
+	handle {
+		reverse_proxy litellm:4000
+	}
+}
+
+# Port 9464 (Metriken) wird nicht über Caddy veröffentlicht. Prometheus fragt ihn intern ab.

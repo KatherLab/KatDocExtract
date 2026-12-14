@@ -76,7 +76,10 @@ async def signed_url(request: Request, file_id: str, expiry: float = Query(24, g
     stored = _store(request).get(file_id)
     expires_at = int(min(time.time() + expiry * 3600, stored.expires_at))
     # Mirror the prefix the client used (/v1, /, /ocr, /v1/ocr) so the link stays inside its allowed base URL.
-    base = str(request.url).split("?", 1)[0].removesuffix("/url")
+    public = request.app.state.settings.public_base_url.rstrip("/")
+    # Behind a proxy the request URL is the internal one; PUBLIC_BASE_URL says how clients reach us.
+    address = public + request.url.path if public else str(request.url).split("?", 1)[0]
+    base = address.removesuffix("/url")
     return SignedURL(url=f"{base}/content?{_signer(request).query(file_id, expires_at)}")
 
 

@@ -33,6 +33,7 @@ class Target:
 
             # Same rule as in the container: no connections except to the VLM endpoint.
             os.environ.setdefault("HF_HUB_OFFLINE", "1")
+            os.environ.setdefault("METRICS_PORT", "0")
             models = Path(__file__).parent.parent / "models"
             if models.is_dir():
                 os.environ.setdefault("DOCLING_ARTIFACTS_PATH", str(models))

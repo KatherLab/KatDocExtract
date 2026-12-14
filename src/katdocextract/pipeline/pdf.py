@@ -237,4 +237,5 @@ async def extract_pdf(
     for info in selected:
         kinds[info.kind] = kinds.get(info.kind, 0) + 1
     log.info("pdf_pages", extra={"page_kinds": kinds})
+    services.metrics.pdf_kinds(kinds)
     return pages

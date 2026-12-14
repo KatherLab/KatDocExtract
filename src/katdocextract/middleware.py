@@ -7,14 +7,19 @@ import uuid
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from katdocextract.logging import log, request_id_var
+from katdocextract.metrics import Metrics
 
 
 class RequestGuard:
     """Pure ASGI middleware: request id, body size cap (also for chunked uploads), metadata-only access log."""
 
-    def __init__(self, app: ASGIApp, max_body_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, max_body_bytes: int, metrics: Metrics | None = None, public_path: str = ""
+    ) -> None:
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.metrics = metrics
+        self.public_path = public_path
 
     @staticmethod
     async def _reject(send: Send, request_id: str) -> None:
@@ -28,6 +33,12 @@ class RequestGuard:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        # Behind a proxy that keeps the path prefix (/katdoc/v1/ocr), route as if it had been stripped.
+        prefix = self.public_path
+        if prefix and (scope["path"] == prefix or scope["path"].startswith(prefix + "/")):
+            scope = dict(scope)
+            scope["path"] = scope["path"][len(prefix) :] or "/"
+            scope["raw_path"] = scope["path"].encode()
         request_id = uuid.uuid4().hex[:16]
         token = request_id_var.set(request_id)
         started = time.perf_counter()
@@ -80,4 +91,10 @@ class RequestGuard:
             if error_class:
                 extra["error_class"] = error_class
             log.info("request", extra=extra)
+            if self.metrics is not None:
+                seconds = time.perf_counter() - started
+                code = "too_large" if rejected else state.get("error_code")
+                self.metrics.request(extra["route"], status, seconds, code)
+                if "doc_type" in state:
+                    self.metrics.document(state["doc_type"], status, seconds, state.get("doc_bytes", 0), code)
             request_id_var.reset(token)

@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"  # noqa: S104 - container service
     port: int = 3001
     log_level: str = "INFO"
+    # External address when served behind a reverse proxy under a path, e.g. https://ai.example.org/katdoc.
+    # Requests are accepted with and without that path; signed links are issued below it.
+    public_base_url: str = ""
+    # Prometheus metrics on their own port (not behind the API key; do not expose publicly). 0 = off.
+    metrics_port: int = Field(default=9464, ge=0, le=65535)
+    metrics_host: str = "0.0.0.0"  # noqa: S104 - container service
+    enable_ui: bool = False
 
     # --- Auth ---
     api_keys: str = ""
@@ -105,6 +112,13 @@ class Settings(BaseSettings):
     @property
     def filestore_max_bytes(self) -> int:
         return self.filestore_max_mb * 1024 * 1024
+
+    @property
+    def public_path(self) -> str:
+        """Path part of PUBLIC_BASE_URL without trailing slash ("" when served at the root)."""
+        from urllib.parse import urlsplit
+
+        return urlsplit(self.public_base_url).path.rstrip("/")
 
     @property
     def model_label(self) -> str:

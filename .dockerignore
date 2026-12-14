@@ -8,4 +8,5 @@
 !eval/corpus/manifest.json
 !eval/corpus/*.gt.md
 !scripts/**
+!deploy/**
 **/__pycache__

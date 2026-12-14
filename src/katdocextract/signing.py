@@ -15,8 +15,9 @@ _CONTENT_PATH = re.compile(r"^(?:/v1|/v1/ocr|/ocr)?/files/([0-9a-f]{32})/content
 
 
 class Signer:
-    def __init__(self, secret: bytes) -> None:
+    def __init__(self, secret: bytes, public_path: str = "") -> None:
         self._secret = secret
+        self._public_path = public_path  # e.g. "/katdoc" when served under a path behind a proxy
 
     def sign(self, file_id: str, expires_at: int) -> str:
         return hmac.new(self._secret, f"{file_id}:{expires_at}".encode(), hashlib.sha256).hexdigest()
@@ -34,7 +35,10 @@ class Signer:
         Only path and query are inspected; the URL is never fetched.
         """
         parts = urlsplit(url)
-        match = _CONTENT_PATH.match(parts.path)
+        path = parts.path
+        if self._public_path and path.startswith(self._public_path + "/"):
+            path = path[len(self._public_path) :]
+        match = _CONTENT_PATH.match(path)
         if parts.scheme not in ("http", "https") or not match:
             return None
         query = parse_qs(parts.query)

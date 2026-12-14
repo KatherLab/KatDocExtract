@@ -1,0 +1,126 @@
+# Alerts for KatDocExtract. Scrape config:
+#
+#   scrape_configs:
+#     - job_name: katdocextract
+#       static_configs:
+#         - targets: ["katdocextract:9464"]
+#
+# Check with: promtool check rules deploy/prometheus/alerts.yml
+groups:
+  - name: katdocextract
+    rules:
+      - alert: KatDocDown
+        expr: up{job="katdocextract"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: KatDocExtract is not reachable
+          description: Prometheus cannot scrape the metrics port. Document upload in LibreChat fails.
+
+      - alert: KatDocWorkersNotReady
+        expr: katdoc_workers_ready == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Worker pool is not ready
+          description: The Docling workers did not finish warming up, or keep restarting. /ready answers 503.
+
+      - alert: KatDocWorkerCrashes
+        expr: increase(katdoc_worker_restarts_total[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: A worker process crashed
+          description: Usually memory (OOM kill) or a document that crashes a parser. Check container memory and the pool_restarted log events.
+
+      - alert: KatDocServerErrors
+        expr: |
+          sum(rate(katdoc_http_requests_total{endpoint="ocr",status=~"5.."}[10m]))
+            / clamp_min(sum(rate(katdoc_http_requests_total{endpoint="ocr"}[10m])), 0.001) > 0.05
+          and sum(increase(katdoc_http_requests_total{endpoint="ocr"}[10m])) >= 10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 5 % of OCR requests fail with a server error
+          description: See katdoc_errors_total by code (vlm_unavailable, timeout, page_failed, internal).
+
+      - alert: KatDocVlmFailing
+        expr: |
+          sum(rate(katdoc_vlm_requests_total{outcome!="ok"}[10m]))
+            / clamp_min(sum(rate(katdoc_vlm_requests_total[10m])), 0.001) > 0.1
+          and sum(increase(katdoc_vlm_requests_total[10m])) >= 10
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: More than 10 % of vision model requests fail
+          description: Scans and photos cannot be read. Check the VLM endpoint (LiteLLM / vLLM) and katdoc_vlm_requests_total by outcome.
+
+      - alert: KatDocVlmReasoningEnabled
+        expr: increase(katdoc_vlm_tokens_total{kind="reasoning"}[30m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: The vision model is spending reasoning tokens
+          description: OCR must run without thinking. VLM_REASONING_EFFORT is not reaching the model (proxy drops it?) or is set wrong. Costs latency on every page.
+
+      - alert: KatDocVlmSaturated
+        expr: katdoc_vlm_waiting > 2 * katdoc_vlm_concurrency_limit
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Requests queue up in front of the vision model
+          description: Raise VLM_CONCURRENCY if the model server has headroom, otherwise add model capacity.
+
+      - alert: KatDocQueueNearlyFull
+        expr: katdoc_worker_queue_depth / katdoc_worker_queue_limit > 0.8
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Worker queue is above 80 %
+          description: New requests are about to be rejected with 429. Raise DOCLING_WORKERS if CPU is available.
+
+      - alert: KatDocOverloaded
+        expr: increase(katdoc_errors_total{code="overload"}[10m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Requests were rejected with 429
+          description: Worker queue or file store was full.
+
+      - alert: KatDocSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(katdoc_http_request_duration_seconds_bucket{endpoint="ocr"}[15m]))) > 150
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: p95 of OCR requests is above 150 s
+          description: LibreChat gives up after 300 s. Check VLM latency and queueing.
+
+      - alert: KatDocBudgetExceeded
+        expr: increase(katdoc_errors_total{code="timeout"}[30m]) > 0 or increase(katdoc_warnings_total{warning="page_failed"}[30m]) > 5
+        labels: {severity: warning}
+        annotations:
+          summary: Documents did not finish within the time budget
+          description: Requests ended with 504 or returned pages without content. Users got incomplete documents (marked in the text).
+
+      - alert: KatDocQualityFallbacks
+        expr: |
+          sum(rate(katdoc_warnings_total{warning=~"vlm_unavailable.*|embedded_image_failed|embedded_image_not_transcribed|docling_failed_used_vlm"}[30m]))
+            / clamp_min(sum(rate(katdoc_pages_total[30m])), 0.001) > 0.05
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 5 % of pages were produced by a fallback
+          description: Output may be incomplete or of lower quality. See katdoc_warnings_total by warning.
+
+      - alert: KatDocFileStoreNearlyFull
+        expr: katdoc_filestore_bytes / katdoc_filestore_limit_bytes > 0.9
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Volatile file store is above 90 %
+          description: Uploads are about to be rejected. Clients may not be deleting files; they expire after FILE_TTL_S.
+
+      - alert: KatDocLibreOfficeFailing
+        expr: increase(katdoc_libreoffice_timeouts_total[30m]) + increase(katdoc_libreoffice_failures_total[30m]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: LibreOffice conversions fail or time out
+          description: Legacy formats (DOC, XLS, PPT, RTF) are affected.

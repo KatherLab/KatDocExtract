@@ -1,339 +1,250 @@
-# KatDocExtract (Mistral-compatible Document OCR Wrapper using DeepSeek-OCR)
+# KatDocExtract
 
-![Side-by-side comparison of PDF vs DeepSeek-OCR markdown extraction](static/result.png)
+Wandelt Dokumente in Markdown um, über eine API, die mit der OCR-API von Mistral kompatibel ist.
+Gebaut für [LibreChat](https://www.librechat.ai/) im klinischen Umfeld: Was im Dokument steht,
+kommt unverändert im Sprachmodell an, und nichts davon bleibt auf dem Server liegen.
 
-A **Mistral-API compatible** document parsing server that converts PDFs, images, and Office documents into clean, formatted **Markdown** using **DeepSeek-OCR**.
+- **Treue vor allem.** Nichts wird erfunden, korrigiert, zusammengefasst oder ausgelassen. Was
+  nicht lesbar ist, wird als `[unleserlich]` markiert. Jeder Rückfall auf einen schwächeren Weg
+  steht als Warnung in der Antwort und in den Metriken.
+- **Sprachmodell nur, wo Pixel gelesen werden müssen.** Office-Dateien und digitale PDFs werden
+  über ihre Textstruktur gelesen ([Docling](https://github.com/docling-project/docling)), Scans,
+  Fotos und eingebettete Bilder über ein Vision-Modell.
+- **Datenschutz.** Dokumente liegen nur im Arbeitsspeicher. Geloggt werden Metadaten, nie Inhalt
+  und nie Dateinamen. Die einzige ausgehende Verbindung führt zum konfigurierten Modell.
+- **Modellunabhängig.** Jedes Vision-Modell hinter einer OpenAI-kompatiblen Chat-Completions-API;
+  Eigenheiten stecken in einem YAML-Profil, nicht im Code.
 
-This project is designed as a *drop-in OCR replacement* for LLM pipelines (RAG, chatbots, Open WebUI, etc.) that need high-quality extraction from complex documents.
+Version 2 ist ein Neubau. Wer von Version 1 kommt: [Migration](#migration-von-version-1).
 
-> **Important:** This repository does **not** ship the model runtime. The **Docker Compose setup includes a vLLM container**, but you can also point the wrapper at an external vLLM instance if you already run one.  
-> vLLM recipe (DeepSeek-OCR): `https://docs.vllm.ai/projects/recipes/en/latest/DeepSeek/DeepSeek-OCR.html`
-
----
-
-## Features
-
-- **Mistral Compatibility**  
-  The API structure mirrors Mistral OCR-style endpoints, making integration with existing tools easy.
-
-- **Smart Hybrid PDF Parsing**
-  - **Digital PDFs:** Extracts text from the PDF text layer (fast & accurate), while using Vision AI only for figures/charts.
-  - **Scanned PDFs / broken encoding:** Automatically detects scanned pages or bad encoding (“mojibake”) and switches to full Vision OCR.
-
-- **Office Support (`.docx`, `.pptx`, …)**  
-  Converts Office docs to PDF via **LibreOffice**, then processes the resulting PDF.
-
-- **High Performance (Async Map-Reduce)**  
-  Pages and figure crops are processed concurrently, bounded by a configurable vLLM concurrency limit.
-
-- **Figure Understanding**
-  Detects charts/diagrams, crops them, and asks the Vision model to describe them, inserting the description into the Markdown flow.
-
----
-
-## How it works (Architecture)
-
-1. **vLLM** serves `deepseek-ai/DeepSeek-OCR` as an OpenAI-compatible `/v1` endpoint.
-2. This server accepts documents and:
-   - For PDFs: decides per page whether to use text-layer extraction or Vision OCR fallback.
-   - For figures: crops and re-queries the model for figure descriptions (optional).
-3. Returns a structured response with Markdown pages (and optional image/table objects).
-
----
-
-## Prerequisites
-
-### Recommended (Docker Compose)
-
-- Docker + Docker Compose
-- NVIDIA GPU + drivers (strongly recommended for vLLM)
-
-### Manual (no Docker)
-
-- Python 3.13+ recommended
-- `uv` (recommended) or pip/venv
-- Optional but recommended:
-  - **LibreOffice** (`soffice`) for Office docs (`.doc/.docx/.ppt/.pptx/.odt/.odp`)
-- System libs:
-  - Uses **PyMuPDF** (`fitz`) for PDF rendering
-
-> Note: The provided `Dockerfile` already includes LibreOffice and common fonts.
-
----
-
-## Installation
-
-There are two ways to run this:
-
-- **Recommended:** Docker Compose (**includes vLLM + the wrapper**)
-- **Manual:** run vLLM + the API yourself (useful for dev or existing infra)
-
----
-
-## Option A: Docker Compose (recommended)
-
-This starts both services:
-
-- `vllm` (OpenAI-compatible `/v1` endpoint serving `deepseek-ai/DeepSeek-OCR`)
-- `ocr-api` (this wrapper, exposed on **http://localhost:3001**)
-
-### 1) Configure
-
-Copy and edit the environment file:
+## Schnellstart
 
 ```bash
 cp .env.example .env
-# Edit .env (optionally set VLLM_MODEL, CONCURRENT_REQUEST_LIMIT, heuristic knobs, etc.)
-````
-
-Notes:
-
-* The wrapper talks to vLLM inside the Compose network. `compose.yml` sets:
-
-  * `VLLM_BASE_URL=http://vllm:8000/v1`
-* Hugging Face cache is persisted:
-
-  * `~/.cache/huggingface:/root/.cache/huggingface`
-* File storage is persisted:
-
-  * `./files_store:/data/files_store`
-
-### 2) Start the stack
-
-```bash
+# mindestens setzen: API_KEYS, SIGNING_SECRET, VLM_BASE_URL, VLM_MODEL
 docker compose up -d --build
+curl -s localhost:3001/ready
 ```
-
-### 3) Open the Web UI
-
-* `http://localhost:3001`
-
-### Useful commands
-
-View logs:
 
 ```bash
-docker compose logs -f
+curl -s localhost:3001/v1/ocr \
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d "{\"document\": {\"type\": \"document_url\", \"document_url\": \"data:application/pdf;base64,$(base64 < befund.pdf | tr -d '\n')\"}}"
 ```
 
-Stop:
+Ohne API-Keys startet der Dienst nicht (`ALLOW_NO_AUTH=true` nur für lokale Entwicklung). Ohne
+Vision-Modell laufen alle Formate mit Textstruktur; Scans und Fotos werden mit `503` abgelehnt.
+
+Das Image enthält die Docling-Modelle und LibreOffice und läuft ohne Internet, als Nicht-Root, mit
+schreibgeschütztem Dateisystem und ohne Capabilities (siehe `compose.yml`).
+
+## Einbindung in LibreChat
+
+`librechat.yaml`:
+
+```yaml
+ocr:
+  strategy: "mistral_ocr"
+  apiKey: "${OCR_API_KEY}"          # einer der API_KEYS von KatDocExtract
+  baseURL: "${OCR_BASEURL}"         # z. B. http://katdocextract:3001/v1
+  mistralModel: "katdocextract"     # wird nicht ausgewertet
+```
+
+LibreChat lädt die Datei hoch (`POST /files`), holt eine signierte Adresse, schickt diese an
+`POST /ocr` und löscht die Datei wieder. KatDocExtract ruft die Adresse dabei **nicht** per HTTP
+ab, sondern erkennt die eigene Signatur und liest die Datei aus dem Speicher. Fremde Adressen
+werden mit `400` abgelehnt; es gibt keinen URL-Abruf.
+
+Jede Seite der Antwort trägt zusätzlich `x_extraction` (Methode, Dauer, Warnungen). LibreChat
+liest nur `pages[].markdown` und ignoriert das Feld. Falls ein anderer Client daran scheitert:
+`EXTENDED_RESPONSE=false`.
+
+### Hinter einem Reverse Proxy unter einem Pfad
+
+Der Dienst kann unter einem Pfad auf einer bestehenden Domain liegen, etwa neben LiteLLM. Einen
+eigenen Pfad braucht er dort in jedem Fall, weil LiteLLM selbst `/v1/files`, `/v1/ocr` und
+`/health` belegt.
+
+```
+PUBLIC_BASE_URL=https://ai.example.org/katdoc      # .env von KatDocExtract
+baseURL: "https://ai.example.org/katdoc/v1"        # librechat.yaml
+```
+
+Ein Caddy-Beispiel liegt in [`deploy/caddy/Caddyfile.example`](deploy/caddy/Caddyfile.example). Der
+Proxy darf den Pfad entfernen oder stehen lassen, beides funktioniert. Zu beachten: Anfragen
+werden bis rund 70 MB groß (50 MB Datei als Base64), und Antworten dürfen bis zu 270 s brauchen.
+Der Metrik-Port wird nicht über den Proxy veröffentlicht.
+
+## Formate
+
+| Eingabe | Weg | Sprachmodell |
+|---|---|---|
+| DOCX, PPTX, XLSX, ODT, ODS, ODP, HTML, EPUB | Docling, direkt aus der Dateistruktur | nur für eingebettete Bilder |
+| DOC, XLS, PPT, RTF | LibreOffice (eigener Prozess, ohne Makros) wandelt um, dann Docling | nur für eingebettete Bilder |
+| PDF mit Textebene | Docling pro Seite, Tabellen mit TableFormer | nur für eingebettete Bilder |
+| PDF gescannt, Seite mit kaputter Textebene, ausgefülltes Formular | Seite wird gerendert und gelesen | ja |
+| PNG, JPEG, TIFF (mehrseitig), HEIC, WebP, BMP, GIF | wird gelesen | ja |
+| E-Mail (EML, MSG) | Kopf, Text und Anhänge, Anhänge rekursiv | je nach Anhang |
+| Text, Markdown, CSV, JSON, XML | unverändert bzw. als Tabelle | nein |
+| ZIP | nur mit `ALLOW_ZIP=true` | je nach Inhalt |
+
+Der Dateityp wird an den ersten Bytes erkannt, nie an Endung oder Mimetype. Jede PDF-Seite wird
+einzeln eingestuft; ein Dokument aus digitalen Seiten und Scans nimmt pro Seite den passenden Weg.
+Scans werden vor dem Lesen aufgerichtet. Einzelheiten: [`docs/pdf-notes.md`](docs/pdf-notes.md),
+[`docs/formats-notes.md`](docs/formats-notes.md), [`docs/vlm-notes.md`](docs/vlm-notes.md).
+
+## API
+
+Alle Routen gibt es mit und ohne `/v1`. Anmeldung mit `Authorization: Bearer <key>`.
+
+| Route | Zweck |
+|---|---|
+| `POST /v1/ocr` | Dokument umwandeln. `document` ist eine Base64-`data:`-URL, eine `file_id` oder eine von diesem Dienst signierte Adresse. `pages` wählt Seiten aus (ab 0). |
+| `POST /v1/files` | Datei hochladen (multipart). Bleibt höchstens `FILE_TTL_S` im Arbeitsspeicher. |
+| `GET /v1/files/{id}/url` | signierte Adresse für die Datei |
+| `DELETE /v1/files/{id}` | sofort löschen |
+| `GET /health`, `GET /ready` | Lebenszeichen; Bereitschaft von Workern, LibreOffice und Modell |
+
+Antwort von `/v1/ocr`:
+
+```json
+{
+  "model": "qwen4",
+  "pages": [
+    {
+      "index": 0,
+      "markdown": "# Arztbrief\n\n…",
+      "images": [],
+      "dimensions": null,
+      "x_extraction": {"method": "docling", "duration_ms": 412, "warnings": []}
+    }
+  ],
+  "usage_info": {"pages_processed": 1, "doc_size_bytes": 48211}
+}
+```
+
+`method` ist `docling`, `vlm`, `mixed`, `passthrough` oder `none`. Fehler haben die Form
+`{"detail": "…", "error": {"code": "…", "message": "…"}}` und enthalten nie Dokumentinhalt.
+
+| Status | Bedeutung |
+|---|---|
+| 400 | ungültige Anfrage; fremde Adresse (`bad_url`) |
+| 401 | API-Key fehlt oder ist falsch |
+| 413 | Datei, Bild oder Anfrage zu groß |
+| 415 | Dateityp wird nicht unterstützt |
+| 422 | Dokument verschlüsselt, beschädigt, leer oder mit zu vielen Seiten |
+| 429 | überlastet, mit `Retry-After` |
+| 503 | Dokument braucht das Sprachmodell, das nicht erreichbar ist |
+| 504 | Zeitbudget (`REQUEST_BUDGET_S`) überschritten |
+
+Mit `ENABLE_UI=true` gibt es unter `/ui` eine kleine Testseite (Datei wählen, Markdown ansehen).
+Sie nutzt die normale API mit einem eingetippten API-Key und speichert nichts.
+
+## Konfiguration
+
+Alles über Umgebungsvariablen; [`.env.example`](.env.example) beschreibt jede einzelne. Die wichtigsten:
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `API_KEYS` / `API_KEYS_FILE` | – | erlaubte Keys, durch Komma getrennt bzw. einer pro Zeile |
+| `SIGNING_SECRET` | zufällig pro Start | Schlüssel für signierte Adressen; setzen, damit sie einen Neustart überleben |
+| `VLM_BASE_URL`, `VLM_MODEL`, `VLM_API_KEY` | – | OpenAI-kompatibler Endpoint des Vision-Modells |
+| `VLM_PROFILE` | `default` | Profil aus `src/katdocextract/profiles/` (Prompts, Bildgröße, Eigenheiten) |
+| `VLM_REASONING_EFFORT` | `none` | wird mitgeschickt; leer lassen, wenn das Modell den Parameter nicht kennt |
+| `VLM_CONCURRENCY` | 8 | gleichzeitige Anfragen an das Modell, über alle Dokumente |
+| `DOCLING_WORKERS` | 4 | Worker-Prozesse für Docling und PDF-Rendering |
+| `RENDER_DPI` | 200 | Auflösung für Scans; 150 kostet messbar Zahlentreue |
+| `TRUST_SCANNER_OCR_LAYER` | `false` | unsichtbare OCR-Ebene eines Scanners übernehmen statt neu lesen |
+| `REQUEST_BUDGET_S` | 270 | Zeitbudget pro Dokument; LibreChat bricht nach 300 s ab |
+| `MAX_FILE_MB`, `MAX_PAGES` | 50, 300 | Eingabegrenzen |
+| `PUBLIC_BASE_URL` | – | externe Adresse hinter einem Proxy mit Pfad |
+| `METRICS_PORT` | 9464 | Prometheus-Metriken; 0 schaltet sie ab |
+
+Ein schnelles Modell nutzt man über `VLM_CONCURRENCY` aus: so hoch, wie der Modellserver parallel
+verarbeitet. `VLM_REQUEST_CONCURRENCY` begrenzt, wie viel davon ein einzelnes Dokument belegen darf.
+
+## Datenschutz und Sicherheit
+
+- Uploads und Arbeitsdateien liegen im Arbeitsspeicher bzw. auf `tmpfs` und werden nach der
+  Anfrage, per `DELETE` oder nach Ablauf der Frist gelöscht. Es gibt keinen Ergebnis-Cache.
+- Logs sind JSON und enthalten nur Metadaten: Request-ID, Hash-Präfix, Typ, Seitenzahl, Methode,
+  Dauer, Fehlerklasse. Einen Modus, der Inhalte loggt, gibt es nicht.
+- Keine ausgehenden Verbindungen außer zum Vision-Modell. Kein URL-Abruf. Hugging Face ist im
+  Container offline geschaltet, die Modelle liegen im Image.
+- LibreOffice läuft pro Umwandlung als eigener Prozess mit frischem Profil und abgeschalteten Makros.
+- Grenzen für Dateigröße, Seitenzahl, Bildpixel und ZIP-Inhalte.
+- Nur permissiv lizenzierte Abhängigkeiten ([`LICENSES.md`](LICENSES.md)); `scripts/check_licenses.py`
+  lässt den Build bei GPL/AGPL scheitern. Kein PyMuPDF.
+
+## Betrieb
+
+Metriken (`katdoc_*`) stehen auf Port 9464 unter `/metrics`, ohne API-Key: nur intern erreichbar
+machen. Die Labels stammen aus festen Wertemengen; Dateinamen, Hashes, Request-IDs, Nutzer und
+Keys kommen darin nicht vor.
+
+- [`deploy/prometheus/alerts.yml`](deploy/prometheus/alerts.yml): Alarme für Ausfall, Fehleranteil,
+  Modellfehler, Warteschlangen, Zeitüberschreitungen, Qualitäts-Rückfälle und versehentlich
+  aktiviertes Reasoning
+- [`deploy/grafana/katdocextract.json`](deploy/grafana/katdocextract.json): Dashboard zum Importieren
+
+Speicherbedarf: mit vier Workern wurden im Container rund 4 GB gemessen; mit Dokumenten in
+Arbeit 6 bis 8 GB einplanen. Der Dienst läuft bewusst als ein Prozess (der
+Dateispeicher liegt im RAM); skaliert wird über `DOCLING_WORKERS` und `VLM_CONCURRENCY`.
+
+## Qualität messen
+
+`eval/` enthält einen synthetischen Korpus mit Ground Truth, Metriken (CER, WER, Zahlentreue,
+Tabellen, Lesereihenfolge, Halluzinationen), einen Vergleich zweier Konfigurationen, Benchmark und
+Lasttest. Bedienung: [`eval/README.md`](eval/README.md), bisherige Ergebnisse:
+[`docs/eval-notes.md`](docs/eval-notes.md).
 
 ```bash
-docker compose down
+uv run python -m eval.generate && uv run python -m eval.run --name qwen4
 ```
 
----
+Vor dem Produktivbetrieb mit dem endgültigen Modell laufen lassen, am besten zusätzlich mit eigenen
+Dokumenten über `EVAL_EXTRA_DIR`.
 
-## Option B: Manual setup (no Docker)
+## Migration von Version 1
 
-Use this if you already run vLLM elsewhere, want to develop locally, or prefer a venv-based workflow.
+Version 1 schickte jede Seite an DeepSeek-OCR. Version 2 ist ein Neubau mit anderer
+Konfiguration; die alte `.env` passt nicht mehr.
 
-### 1) Run your own vLLM backend (required)
+| Version 1 | Version 2 |
+|---|---|
+| `VLLM_BASE_URL`, `VLLM_API_KEY`, `VLLM_MODEL` | `VLM_BASE_URL`, `VLM_API_KEY`, `VLM_MODEL`; für DeepSeek-OCR-2 zusätzlich `VLM_PROFILE=deepseek-ocr-2` |
+| `CONCURRENT_REQUEST_LIMIT` | `VLM_CONCURRENCY` |
+| `FILES_DIR` (Dateien auf Platte) | entfällt; Dateien liegen nur im RAM (`FILE_TTL_S`, `FILESTORE_MAX_MB`). Das alte Verzeichnis kann gelöscht werden. |
+| `PDF_TEXT_RENDER_DPI` | `RENDER_DPI` |
+| `MIN_TEXT_DENSITY`, `MAX_MOJIBAKE_RATIO` | entfallen; die Seiteneinstufung ist fest eingebaut |
+| `MARKDOWN_PAGE_BREAKS` | entfällt; jede Seite ist ein eigener Eintrag in `pages` |
+| kein API-Key nötig | `API_KEYS` ist Pflicht; denselben Key in LibreChat als `OCR_API_KEY` eintragen |
+| `document_url` mit beliebiger `https://`-Adresse | wird mit `400` abgelehnt; nur `data:`-URL, `file_id` oder eigene signierte Adresse |
+| Anfragefelder `pdf_mode`, `inline_figure_text` | werden ignoriert; der Weg wird pro Seite automatisch gewählt |
+| Bilder als `images[].image_base64` | `images` ist immer leer; Text in Bildern steht an Ort und Stelle im Markdown |
+| Web-Oberfläche unter `/` | Testseite unter `/ui`, nur mit `ENABLE_UI=true` |
+| PyMuPDF (AGPL) | pypdfium2 und Docling |
 
-This wrapper expects an OpenAI-compatible server at `VLLM_BASE_URL` (defaults to `http://localhost:8000/v1`).
+Für LibreChat ändert sich außer dem API-Key nichts: gleiche `strategy`, gleiche Routen.
 
-#### Install vLLM
-
-```bash
-uv venv
-source .venv/bin/activate
-uv pip install -U vllm --torch-backend auto
-```
-
-#### Serve DeepSeek-OCR (OpenAI-compatible)
-
-```bash
-vllm serve deepseek-ai/DeepSeek-OCR \
-  --logits_processors vllm.model_executor.models.deepseek_ocr:NGramPerReqLogitsProcessor \
-  --no-enable-prefix-caching \
-  --mm-processor-cache-gb 0
-```
-
-**Why these flags?**
-
-* The **custom logits processor** is important for best OCR/Markdown behavior.
-* Prefix caching and multimodal processor caching usually don’t help OCR-style single-turn calls and may add overhead.
-
----
-
-### 2) Install and run KatDocExtract
-
-We recommend using **uv**.
-
-#### Install
+## Entwicklung
 
 ```bash
 uv sync
+uv run python scripts/download_models.py models     # Docling-Modelle, einmalig
+uv run pytest -q
+uv run ruff check . && uv run mypy
+docker build --target test -t katdoc-test . && docker run --rm katdoc-test   # mit LibreOffice
 ```
 
-#### Configure
+Python ≥ 3.12. Docling ist exakt gepinnt; ein Update braucht einen Durchlauf des Eval-Sets.
+Aufbau und Entscheidungen stehen in `docs/`.
 
-Copy and edit the environment file:
+## Offene Punkte
 
-```bash
-cp .env.example .env
-# Edit .env and set VLLM_BASE_URL (and optionally VLLM_MODEL)
-```
-
-`.env.example` (important fields)
-
-* `VLLM_BASE_URL` – your vLLM OpenAI-compatible endpoint (e.g. `http://localhost:8000/v1`)
-* `VLLM_MODEL` – model name (default `deepseek-ai/DeepSeek-OCR`)
-* `CONCURRENT_REQUEST_LIMIT` – max concurrent requests to vLLM (tune for GPU memory)
-
-#### Run
-
-```bash
-uv run uvicorn app:app --host 0.0.0.0 --port 8001 --reload
-```
-
-Open the Web UI:
-
-* `http://localhost:8001`
-
----
-
-## API Usage
-
-### Endpoint: `POST /v1/ocr`
-
-This is the main endpoint. It accepts a `document` object plus optional parsing controls.
-
-**Minimal example (remote PDF URL):**
-
-```bash
-curl -X POST "http://localhost:3001/v1/ocr" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "document": {
-      "type": "document_url",
-      "document_url": "https://example.com/report.pdf"
-    },
-    "pdf_mode": "auto",
-    "inline_figure_text": true
-  }'
-```
-
-**Minimal example (remote image URL):**
-
-```bash
-curl -X POST "http://localhost:3001/v1/ocr" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "document": {
-      "type": "image_url",
-      "image_url": {"url": "https://example.com/scan.png"}
-    }
-  }'
-```
-
-> Tip: This server also supports `data:` URLs (base64-encoded) for `document_url` and `image_url`.
-> The built-in web UI uses `data:` URLs under the hood.
-
----
-
-## PDF modes and heuristics
-
-### `pdf_mode`
-
-* `"auto"` (default): per-page decision using heuristics
-* `"text"`: always use the PDF text layer (fast; fails on scans/bad encoding)
-* `"ocr"`: always render pages and run Vision OCR (slower; best for scanned PDFs)
-
-### Heuristic knobs (in `.env`)
-
-* `MIN_TEXT_DENSITY`
-  If a page’s text covers less than this fraction of the page, it is treated as scanned.
-* `MAX_MOJIBAKE_RATIO`
-  If too many replacement/control characters appear in the text layer, the page falls back to OCR.
-* `PDF_TEXT_RENDER_DPI`
-  DPI used when rendering PDF pages for OCR fallback and figure crops.
-
----
-
-## Figure extraction
-
-If figure extraction is enabled (default behavior in the UI flow), the pipeline will:
-
-* Detect image regions (either from PDF blocks in text-layer mode, or from DeepSeek OCR RefDet tags in OCR mode)
-* Crop those regions
-* Optionally ask DeepSeek-OCR to **describe** them and insert the description inline in Markdown
-
-Useful request fields:
-
-* `inline_figure_text` (bool, default true): inline descriptions as blockquotes instead of image links
-* `figure_prompt` (string): override the default prompt for figure description
-* `image_min_size` (int): ignore very small crops
-* `image_limit` (int): only keep the largest N images per page
-
----
-
-## Office documents
-
-Office formats are supported by converting them to PDF using **LibreOffice**.
-
-If you use Docker, LibreOffice is already included in the image.
-
-Manual install example for Debian/Ubuntu:
-
-```bash
-sudo apt-get update && sudo apt-get install -y libreoffice
-```
-
-If LibreOffice is missing, Office conversion requests will return an error.
-
----
-
-## Performance tuning
-
-### Concurrency
-
-`CONCURRENT_REQUEST_LIMIT` controls how many requests this server sends to vLLM concurrently.
-
-* If you see **GPU OOM**, reduce it (e.g. 10–30).
-* If your GPU has headroom, increase it for throughput.
-
-### DPI tradeoff
-
-Higher `PDF_TEXT_RENDER_DPI` improves OCR quality but increases:
-
-* rendering time
-* GPU compute
-* memory usage (larger images)
-
-150 DPI is a good starting point; 200–300 may help for small text in scans.
-
----
-
-## Troubleshooting
-
-### vLLM connection errors
-
-* Verify `VLLM_BASE_URL` points to your running vLLM server and includes `/v1`
-* Confirm the model name matches what you serve (`VLLM_MODEL`)
-
-### Timeouts on large PDFs
-
-* Reduce `CONCURRENT_REQUEST_LIMIT`
-* Consider lowering DPI
-* Ensure your vLLM server timeout is high enough (this project uses a long client timeout)
-
-### Office conversion fails
-
-* Ensure `soffice` / LibreOffice is installed and available in `PATH`
-* Check server logs for LibreOffice stderr output
-
----
-
-## Development notes
-
-* FastAPI app entrypoint: `app.py`
-* PDF strategy: `PdfEngine` + `heuristics.PageAnalyzer`
-* OCR + figure tasks: `pipeline.py`
-* vLLM OpenAI-compatible client: `deepseek_client.py`
-
----
-
-## License
-
-TBD
+- Mit Qwen4 hinter LiteLLM noch nicht gemessen: Qualität, Laufzeiten, und ob LiteLLM
+  `reasoning_effort` an vLLM durchreicht. Der Alarm `KatDocVlmReasoningEnabled` zeigt es an.
+- Die Schwellen der Seiteneinstufung sind nur an synthetischen Dokumenten geprüft.
+- Open WebUI kann eine Mistral-kompatible OCR als Extraktions-Engine nutzen; ob es mit einer
+  eigenen Basis-URL gegen diesen Dienst funktioniert, ist nicht getestet.
+- MSG-Dateien sind nur mit erzeugten Testdaten geprüft.

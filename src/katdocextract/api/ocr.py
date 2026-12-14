@@ -100,6 +100,7 @@ async def ocr(request: Request, body: OCRRequest) -> OCRResponse:
         raise too_large(f"Document exceeds the limit of {settings.max_file_mb} MB.")
     detected = detect(data, filename, mime)
     request.state.doc_type = detected.label
+    request.state.doc_bytes = len(data)
 
     pages = await extract(
         data, detected, request.app.state.services, set(body.pages) if body.pages is not None else None
@@ -109,6 +110,7 @@ async def ocr(request: Request, body: OCRRequest) -> OCRResponse:
         pages = [p for p in pages if p.index in wanted]
         if not pages:
             raise bad_request("None of the requested pages exist in the document.")
+    request.app.state.services.metrics.page_results(pages)
     if all(p.failed for p in pages):
         raise ApiError(500, "page_failed", "No page of the document could be processed.")
 

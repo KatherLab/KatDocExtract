@@ -8,6 +8,8 @@ services:
     env_file: .env
     ports:
       - "3001:3001"
+      # Metrics have no API key: bind to localhost (or drop the mapping and scrape over the Docker network).
+      - "127.0.0.1:9464:9464"
     # Nothing is written to disk: documents, uploads and LibreOffice work files live in RAM only.
     read_only: true
     tmpfs:

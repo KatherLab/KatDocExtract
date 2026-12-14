@@ -30,6 +30,7 @@ def make_settings(**overrides: object) -> Settings:
         "docling_artifacts_path": MODELS,
         "api_keys": f"{API_KEY}, test-key-2",
         "signing_secret": "unit-test-secret",
+        "metrics_port": 0,
         "docling_workers": 0,  # in-process: fast startup; the real pool has its own test
     }
     base.update(overrides)
