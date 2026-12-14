@@ -23,3 +23,9 @@ build/
 
 # Application
 files_store/
+
+# Spikes
+spikes/.venv/
+spikes/.models/
+spikes/out/
+.venv/
