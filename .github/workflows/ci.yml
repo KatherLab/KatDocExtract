@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff format --check src tests scripts
+      - run: uv run ruff check src tests scripts
+      - run: uv run mypy
+      - run: uv run pytest -q
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      # Runtime dependencies only: dev tools do not ship in the image.
+      - run: uv sync --locked --no-dev
+      - run: uv run --no-dev python scripts/check_licenses.py --write
+      - name: LICENSES.md is up to date
+        run: git diff --exit-code LICENSES.md

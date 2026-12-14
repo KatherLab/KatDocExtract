@@ -1,17 +1,53 @@
 [project]
-name = "KatDocExtract"
-version = "0.2.0"
-description = "High-performance async OCR pipeline using DeepSeek-VL and PyMuPDF."
+name = "katdocextract"
+version = "2.0.0a1"
+description = "Mistral-OCR-compatible document extraction service for clinical documents."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.136.1",
-    "uvicorn[standard]==0.47.0",
-    "openai==2.37.0",     # Used for the async vLLM client
-    "pymupdf==1.27.2.3",    # Replaces pdf2image/poppler
-    "pillow==12.2.0",
-    "python-multipart==0.0.29",
-    "requests==2.34.2",
-    "jinja2==3.1.6",
-    "python-dotenv==1.2.2",
+    "charset-normalizer>=3.5.3",
+    "fastapi>=0.168.0",
+    "olefile>=0.47",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[project.scripts]
+katdocextract = "katdocextract.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/katdocextract"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["spikes"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF"]
+ignore = ["S101", "B008", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
 ]

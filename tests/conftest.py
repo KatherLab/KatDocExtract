@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import io
+import logging
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from katdocextract.app import create_app
+from katdocextract.config import Settings
+from katdocextract.logging import JsonFormatter
+
+API_KEY = "test-key-1"
+AUTH = {"Authorization": f"Bearer {API_KEY}"}
+
+
+def make_settings(**overrides: object) -> Settings:
+    base: dict[str, object] = {"api_keys": f"{API_KEY}, test-key-2", "signing_secret": "unit-test-secret"}
+    base.update(overrides)
+    return Settings(_env_file=None, **base)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return make_settings()
+
+
+@pytest.fixture
+def client(settings: Settings) -> Iterator[TestClient]:
+    with TestClient(create_app(settings), base_url="http://katdoc.internal:3001") as c:
+        yield c
+
+
+@pytest.fixture
+def log_output() -> Iterator[io.StringIO]:
+    """Everything the service logs, formatted exactly as in production."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    handler.setLevel(logging.DEBUG)
+    root = logging.getLogger()
+    old_level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    yield stream
+    root.removeHandler(handler)
+    root.setLevel(old_level)
