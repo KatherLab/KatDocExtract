@@ -32,3 +32,9 @@ spikes/out/
 
 # Docling models (scripts/download_models.py)
 models/
+
+# Eval: generated documents and reports (ground truth and manifest are committed)
+eval/corpus/*
+!eval/corpus/*.gt.md
+!eval/corpus/manifest.json
+eval/out/

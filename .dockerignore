@@ -4,5 +4,8 @@
 !README.md
 !src/**
 !tests/**
+!eval/*.py
+!eval/corpus/manifest.json
+!eval/corpus/*.gt.md
 !scripts/**
 **/__pycache__

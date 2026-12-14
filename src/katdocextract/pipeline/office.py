@@ -147,6 +147,16 @@ def _serializer(
     )
 
 
+def may_hold_text(size: tuple[int, int], min_px: int) -> bool:
+    """Is an embedded picture big enough to be worth reading?
+
+    Logos, icons and rules are not. The pixel count decides, not the shorter side alone: a
+    screenshot of three table rows is a wide strip, and dropping it would lose content.
+    """
+    width, height = size
+    return width * height >= min_px * min_px and min(width, height) >= min_px // 3
+
+
 def _collect_images(doc: Any, markdown_pages: list[OfficePage], opts: OfficeOptions) -> dict[int, EmbeddedImage]:
     """Extract every referenced picture that is large enough to plausibly contain text."""
     images: dict[int, EmbeddedImage] = {}
@@ -156,7 +166,7 @@ def _collect_images(doc: Any, markdown_pages: list[OfficePage], opts: OfficeOpti
             pil = doc.pictures[index].get_image(doc)
         except Exception:  # damaged image part: treated like a missing image
             pil = None
-        if pil is None or min(pil.size) < opts.embedded_image_min_px:
+        if pil is None or not may_hold_text(pil.size, opts.embedded_image_min_px):
             continue
         buf = io.BytesIO()
         pil.convert("RGB").save(buf, "PNG")

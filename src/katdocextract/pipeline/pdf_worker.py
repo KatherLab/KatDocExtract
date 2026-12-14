@@ -12,7 +12,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from katdocextract.pipeline.office import IMAGE_TOKEN_RE, EmbeddedImage, OfficeOptions, _serializer
+from katdocextract.pipeline.office import IMAGE_TOKEN_RE, EmbeddedImage, OfficeOptions, _serializer, may_hold_text
 
 PageKind = Literal["digital", "mixed", "form", "scanned", "scanned_with_ocr_layer", "garbled", "empty"]
 
@@ -49,6 +49,10 @@ class PageInfo:
     width: float = 0.0  # points, as displayed (after /Rotate)
     height: float = 0.0
     form_fields: int = 0  # filled form fields and free-text annotations (not part of the text layer)
+    # What the classification was based on. Numbers only; reported by the eval to calibrate the thresholds.
+    visible: int = 0  # non-space characters in the text layer
+    image_share: float = 0.0  # share of the page area covered by raster images
+    invisible_share: float = 0.0  # share of text objects drawn invisibly
 
 
 @dataclass
@@ -170,7 +174,7 @@ def _inspect_page(pdf: Any, index: int, opts: PdfOptions) -> PageInfo:
         left, bottom, right, top = obj.get_bounds()
         image_area += max(0.0, right - left) * max(0.0, top - bottom)
         try:
-            if min(obj.get_px_size()) >= opts.embedded_image_min_px:
+            if may_hold_text(obj.get_px_size(), opts.embedded_image_min_px):
                 big_images += 1
         except Exception:  # noqa: S110 - an image without readable metadata simply does not count as large
             pass
@@ -201,7 +205,17 @@ def _inspect_page(pdf: Any, index: int, opts: PdfOptions) -> PageInfo:
         kind = "mixed"
     else:
         kind = "digital"
-    return PageInfo(index, kind, count_alnum(text), width, height, form_fields=fields)
+    return PageInfo(
+        index,
+        kind,
+        count_alnum(text),
+        width,
+        height,
+        form_fields=fields,
+        visible=visible,
+        image_share=round(image_share, 3),
+        invisible_share=round(invisible / total, 3) if total else 0.0,
+    )
 
 
 def inspect_pdf(data: bytes, opts: PdfOptions, max_pages: int) -> list[PageInfo]:
@@ -313,7 +327,7 @@ def _page_images(
     found = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=4):
         try:
-            if min(obj.get_px_size()) < opts.embedded_image_min_px:
+            if not may_hold_text(obj.get_px_size(), opts.embedded_image_min_px):
                 continue
             try:
                 bitmap = obj.get_bitmap(render=True)  # applies rotation, flips and masks

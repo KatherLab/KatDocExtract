@@ -1,0 +1,248 @@
+[
+ {
+  "id": "brief_mit_scan.docx",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "embedded",
+  "pages": 1
+ },
+ {
+  "id": "brief.docx",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "pages": 1
+ },
+ {
+  "id": "falsche_endung.pdf",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "note": "DOCX mit Endung .pdf",
+  "pages": 1
+ },
+ {
+  "id": "brief.pdf",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "kinds": [
+   "digital"
+  ],
+  "pages": 1
+ },
+ {
+  "id": "brief_zweispaltig.pdf",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "kinds": [
+   "digital"
+  ],
+  "pages": 1
+ },
+ {
+  "id": "brief_lange_tabelle.pdf",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "kinds": [
+   "digital",
+   "digital"
+  ],
+  "pages": 2
+ },
+ {
+  "id": "tabellen.xlsx",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "pages": 1
+ },
+ {
+  "id": "folien.pptx",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "pages": 2
+ },
+ {
+  "id": "mail.eml",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "pages": 1
+ },
+ {
+  "id": "legacy.doc",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "legacy": true,
+  "pages": 1
+ },
+ {
+  "id": "legacy.rtf",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "legacy": true,
+  "pages": 1
+ },
+ {
+  "id": "legacy.odt",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "legacy": true,
+  "pages": 1
+ },
+ {
+  "id": "legacy.xls",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "legacy": true,
+  "pages": 1
+ },
+ {
+  "id": "legacy.ppt",
+  "category": "digital",
+  "expected_status": 200,
+  "vlm": "none",
+  "legacy": true,
+  "pages": 2
+ },
+ {
+  "id": "scan_300dpi_sauber.pdf",
+  "category": "scan_clean",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned"
+  ],
+  "pages": 1
+ },
+ {
+  "id": "scan_300dpi_sauber_lang.pdf",
+  "category": "scan_clean",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned",
+   "scanned"
+  ],
+  "pages": 2
+ },
+ {
+  "id": "scan_200dpi_verrauscht.pdf",
+  "category": "scan_noisy",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned"
+  ],
+  "pages": 1
+ },
+ {
+  "id": "scan_200dpi_verrauscht_lang.pdf",
+  "category": "scan_noisy",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned",
+   "scanned"
+  ],
+  "pages": 2
+ },
+ {
+  "id": "scan_200dpi_verrauscht_ocr_ebene.pdf",
+  "category": "scan_noisy",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned_with_ocr_layer"
+  ],
+  "pages": 1
+ },
+ {
+  "id": "scan_120dpi_sehr_schlecht.pdf",
+  "category": "special",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned",
+   "scanned"
+  ],
+  "note": "härter als im Auftrag verlangt",
+  "pages": 2
+ },
+ {
+  "id": "formular_scan.pdf",
+  "category": "special",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "scanned"
+  ],
+  "pages": 1
+ },
+ {
+  "id": "gemischt.pdf",
+  "category": "special",
+  "expected_status": 200,
+  "vlm": "pages",
+  "kinds": [
+   "digital",
+   "scanned",
+   "mixed"
+  ],
+  "pages": 3
+ },
+ {
+  "id": "foto.jpg",
+  "category": "special",
+  "expected_status": 200,
+  "vlm": "pages",
+  "pages": 1
+ },
+ {
+  "id": "seite.heic",
+  "category": "special",
+  "expected_status": 200,
+  "vlm": "pages",
+  "pages": 1
+ },
+ {
+  "id": "mehrseitig.tiff",
+  "category": "special",
+  "expected_status": 200,
+  "vlm": "pages",
+  "pages": 2
+ },
+ {
+  "id": "verschluesselt.pdf",
+  "category": "broken",
+  "expected_status": 422
+ },
+ {
+  "id": "beschaedigt.pdf",
+  "category": "broken",
+  "expected_status": 422
+ },
+ {
+  "id": "leer.pdf",
+  "category": "broken",
+  "expected_status": 422
+ },
+ {
+  "id": "pixelbombe.png",
+  "category": "broken",
+  "expected_status": 413
+ },
+ {
+  "id": "unbekannt.bin",
+  "category": "broken",
+  "expected_status": 415
+ }
+]

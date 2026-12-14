@@ -40,6 +40,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-install-project
 COPY src ./src
 COPY tests ./tests
+COPY eval ./eval
 COPY scripts ./scripts
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked
 CMD ["uv", "run", "--no-sync", "pytest", "-q"]

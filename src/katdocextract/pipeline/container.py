@@ -24,6 +24,7 @@ from katdocextract.detect import Detected, DocType, detect
 from katdocextract.errors import ApiError, too_large, unprocessable
 from katdocextract.logging import log
 from katdocextract.pipeline.base import Method, PageResult
+from katdocextract.pipeline.office import may_hold_text
 from katdocextract.pipeline.text import decode
 from katdocextract.services import Services
 
@@ -179,7 +180,7 @@ def _too_small(part: Part, min_px: int) -> bool:
         return False
     try:
         with Image.open(io.BytesIO(part.data)) as image:
-            return min(image.size) < min_px
+            return not may_hold_text(image.size, min_px)
     except Exception:
         return False
 

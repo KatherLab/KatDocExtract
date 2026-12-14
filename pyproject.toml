@@ -53,6 +53,7 @@ ignore = ["S101", "B008", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S105", "S106", "S603", "S607"]
+"eval/*" = ["E501", "S603"]  # report tables are long string literals
 
 [tool.mypy]
 strict = true
@@ -69,6 +70,7 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "rapidfuzz>=3.14.7",
     "reportlab>=5.1.3",
     "ruff>=0.17.7",
     "types-pyyaml>=6.0.12.20261206",
